@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Noor Pro Academy</title>
+<meta name="description" content="منصة تعليمية لتعلم اللغة الإنجليزية والعربية ومهارات الحاسوب.">
+<link rel="icon" type="image/png" href="assets/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script>
+/* تطبيق الوضع الليلي مبكراً لتجنب وميض الصفحة */
+try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList.add("dark");}catch(e){}
+</script>
+</head>
+<body class="page-home">
+
+<header>
+  <nav class="navbar container" aria-label="التنقل الرئيسي">
+    <a class="logo" href="index.html">Noor Pro Academy</a>
+    <ul class="nav-links" id="nav-links">
+      <li><a href="#top">الرئيسية</a></li>
+      <li><a href="#tracks">الدورات</a></li>
+      <li><a href="#live">الفصول المباشرة</a></li>
+      <li><a href="#contact">اتصل بنا</a></li>
+    </ul>
+    <div class="nav-buttons">
+      <button id="theme-toggle" class="theme-btn" type="button" aria-label="تفعيل الوضع الليلي">🌙</button>
+      <a class="login-nav-btn" href="login.html">تسجيل الدخول</a>
+    </div>
+    <button class="menu-btn" type="button" aria-label="فتح القائمة" aria-expanded="false" aria-controls="nav-links">☰</button>
+  </nav>
+</header>
+
+<section class="hero" id="top">
+  <div class="container hero-content">
+    <div class="hero-text">
+      <h1>تعلم اليوم... وقُد المستقبل</h1>
+      <p>منصة تعليمية لتعلم اللغة الإنجليزية والعربية ومهارات الحاسوب.</p>
+      <div class="hero-buttons">
+        <a class="primary-btn" href="signup.html">ابدأ التعلم الآن</a>
+        <a class="secondary-btn" href="#tracks">استكشف الدورات</a>
+      </div>
+    </div>
+    <div class="hero-image"><img src="assets/logo.png" alt="شعار Noor Pro Academy" width="420" height="287"></div>
+  </div>
+</section>
+
+<section class="tracks" id="tracks">
+  <div class="container">
+    <div class="section-header">
+      <h2 class="section-title">المسارات التعليمية</h2>
+      <p class="section-subtitle">اختر المسار الذي يناسب أهدافك وابدأ رحلتك بخطوات واضحة ومنظمة.</p>
+    </div>
+    <div class="cards">
+      <div class="card"><div class="card-badge">EN</div><h3>اللغة الإنجليزية</h3><p>تعلم من الصفر حتى الاحتراف في المحادثة والقراءة والكتابة.</p><a href="signup.html" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
+      <div class="card"><div class="card-badge">AR</div><h3>اللغة العربية</h3><p>إتقان النحو والإملاء والبلاغة والتواصل السليم.</p><a href="signup.html" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
+      <div class="card"><div class="card-badge">IT</div><h3>الحاسوب</h3><p>أساسيات الحاسوب والتطبيقات المكتبية والمهارات الرقمية الحديثة.</p><a href="signup.html" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
+    </div>
+  </div>
+</section>
+
+<section class="live" id="live">
+  <div class="container">
+    <h2>الفصل المباشر القادم</h2>
+    <p>محادثة اللغة الإنجليزية | السبت 7:00 مساءً</p>
+    <a class="primary-btn" href="login.html">انضم الآن</a>
+  </div>
+</section>
+
+<footer id="contact">
+  <div class="container">
+    <h3>Noor Pro Academy</h3>
+    <p>Together For A Bright Future</p>
+    <ul class="footer-links">
+      <li><a href="#tracks">الدورات</a></li>
+      <li><a href="login.html">تسجيل الدخول</a></li>
+      <li><a href="signup.html">إنشاء حساب</a></li>
+    </ul>
+    <!-- TODO: أضف هنا وسائل التواصل الحقيقية (بريد / واتساب / حسابات التواصل) -->
+  </div>
+</footer>
+
+<script src="js/script.js"></script>
+</body>
+</html>
