@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>لوحة التحكم - Noor Pro Academy</title>
+<meta name="description" content="لوحة تحكم الطالب في Noor Pro Academy.">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script>
+/* تطبيق الوضع الليلي مبكراً لتجنب وميض الصفحة */
+try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList.add("dark");}catch(e){}
+</script>
+</head>
+<body class="page-home page-dashboard">
+
+<header>
+  <nav class="navbar container" aria-label="التنقل الرئيسي">
+    <a class="logo" href="index.html" aria-label="Noor Pro Academy - الرئيسية"><img class="logo-icon" src="assets/logo-icon.png" alt="" width="44" height="44"><span class="logo-text">Noor Pro Academy</span></a>
+    <ul class="nav-links" id="nav-links">
+      <li><a href="index.html">الرئيسية</a></li>
+      <li><a href="#tracks">المسارات</a></li>
+    </ul>
+    <div class="nav-buttons">
+      <button id="theme-toggle" class="theme-btn" type="button" aria-label="تفعيل الوضع الليلي">🌙</button>
+      <button id="logoutBtn" class="login-nav-btn logout-btn" type="button">تسجيل الخروج</button>
+    </div>
+    <button class="menu-btn" type="button" aria-label="فتح القائمة" aria-expanded="false" aria-controls="nav-links">☰</button>
+  </nav>
+</header>
+
+<section class="dashboard-hero">
+  <div class="container">
+    <h1>مرحباً، <span id="userName">طالبنا</span></h1>
+    <p>هذه لوحة تحكم تجريبية. اختر مسارك وابدأ رحلة التعلم.</p>
+  </div>
+</section>
+
+<section class="tracks" id="tracks">
+  <div class="container">
+    <div class="section-header">
+      <h2 class="section-title">مساراتك التعليمية</h2>
+      <p class="section-subtitle">ثلاثة مسارات متاحة الآن في الأكاديمية.</p>
+    </div>
+    <div class="cards">
+      <div class="card"><div class="card-badge">EN</div><h3>اللغة الإنجليزية</h3><p>تعلم من الصفر حتى الاحتراف في المحادثة والقراءة والكتابة.</p><a href="index.html#tracks" class="card-link">استكشف المسار <span aria-hidden="true">←</span></a></div>
+      <div class="card"><div class="card-badge">AR</div><h3>اللغة العربية</h3><p>إتقان النحو والإملاء والبلاغة والتواصل السليم.</p><a href="index.html#tracks" class="card-link">استكشف المسار <span aria-hidden="true">←</span></a></div>
+      <div class="card"><div class="card-badge">IT</div><h3>الحاسوب</h3><p>أساسيات الحاسوب والتطبيقات المكتبية والمهارات الرقمية الحديثة.</p><a href="index.html#tracks" class="card-link">استكشف المسار <span aria-hidden="true">←</span></a></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="container">
+    <h3>Noor Pro Academy</h3>
+    <p>Together For A Bright Future</p>
+  </div>
+</footer>
+
+<script src="js/script.js"></script>
+</body>
+</html>

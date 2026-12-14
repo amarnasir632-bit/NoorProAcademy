@@ -33,6 +33,16 @@ function setupGoogleButton() {
   });
 }
 
+/* ===== حساب تجريبي محلي =====
+   تحذير: حفظ كلمة المرور في localStorage تجريبي فقط وغير آمن للإنتاج.
+   للإنتاج يلزم خادم ومصادقة حقيقية (مثل Firebase Auth أو Supabase Auth). */
+const DEMO_ACCOUNT_KEY = "noorDemoAccount";
+const DEMO_SESSION_KEY = "noorDemoSession";
+
+function loadDemoAccount() {
+  try { return JSON.parse(localStorage.getItem(DEMO_ACCOUNT_KEY)); } catch (e) { return null; }
+}
+
 /* ===== تسجيل الدخول ===== */
 (() => {
   const form = $("loginForm");
@@ -56,16 +66,19 @@ function setupGoogleButton() {
       return;
     }
 
-    const button = form.querySelector(".auth-btn");
-    button.textContent = "جاري الدخول...";
-    button.disabled = true;
+    const account = loadDemoAccount();
+    if (!account) {
+      showStatus("error", "لا يوجد حساب محفوظ على هذا الجهاز بعد. أنشئ حساباً أولاً من صفحة إنشاء حساب.");
+      return;
+    }
+    if (account.email !== email.value.trim().toLowerCase() || account.password !== password.value) {
+      showStatus("error", "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
+      return;
+    }
 
-    // محاكاة واجهة فقط؛ يلزم ربط خادم للمصادقة الحقيقية.
-    window.setTimeout(() => {
-      showStatus("info", "هذه نسخة تجريبية: لم يتم التحقق من بيانات الدخول.");
-      button.textContent = "تسجيل الدخول";
-      button.disabled = false;
-    }, 700);
+    try { localStorage.setItem(DEMO_SESSION_KEY, account.email); } catch (e) { /* تجريبي */ }
+    showStatus("success", "تم تسجيل الدخول، جاري تحويلك إلى لوحة التحكم...");
+    window.setTimeout(() => { window.location.href = "dashboard.html"; }, 500);
   });
 })();
 
@@ -133,16 +146,21 @@ function setupGoogleButton() {
     if (password.value !== confirmPassword.value) return fail("كلمات المرور غير متطابقة.", confirmPassword);
     if (!$("terms").checked) return fail("يرجى الموافقة على الشروط والأحكام للمتابعة.", $("terms"));
 
-    const button = form.querySelector(".auth-btn");
-    button.textContent = "جاري إنشاء الحساب...";
-    button.disabled = true;
-
-    // محاكاة واجهة فقط؛ يلزم ربط خادم وقاعدة بيانات.
-    window.setTimeout(() => {
-      showStatus("info", "هذه نسخة تجريبية: لم يتم حفظ الحساب.");
-      button.textContent = "إنشاء حساب";
-      button.disabled = false;
-    }, 700);
+    // تجريبي فقط: الحفظ في localStorage على هذا الجهاز، وغير آمن للإنتاج.
+    const account = {
+      name: ($("firstName").value.trim() + " " + $("lastName").value.trim()).trim(),
+      email: $("email").value.trim().toLowerCase(),
+      password: password.value
+    };
+    try {
+      localStorage.setItem(DEMO_ACCOUNT_KEY, JSON.stringify(account));
+      localStorage.setItem(DEMO_SESSION_KEY, account.email);
+    } catch (e) {
+      showStatus("error", "تعذر حفظ الحساب على هذا الجهاز.");
+      return;
+    }
+    showStatus("success", "تم إنشاء الحساب التجريبي، جاري تحويلك إلى لوحة التحكم...");
+    window.setTimeout(() => { window.location.href = "dashboard.html"; }, 500);
   });
 })();
 
@@ -205,4 +223,25 @@ function setupGoogleButton() {
     });
   }, { threshold: 0.35 });
   videos.forEach((v) => io.observe(v));
+})();
+
+/* ===== لوحة التحكم التجريبية ===== */
+(() => {
+  if (!document.body.classList.contains("page-dashboard")) return;
+  const account = loadDemoAccount();
+  let session = null;
+  try { session = localStorage.getItem(DEMO_SESSION_KEY); } catch (e) { /* تجريبي */ }
+  if (!account || session !== account.email) {
+    window.location.href = "login.html";
+    return;
+  }
+  const nameEl = $("userName");
+  if (nameEl) nameEl.textContent = account.name || account.email;
+  const logout = $("logoutBtn");
+  if (logout) {
+    logout.addEventListener("click", () => {
+      try { localStorage.removeItem(DEMO_SESSION_KEY); } catch (e) { /* تجريبي */ }
+      window.location.href = "login.html";
+    });
+  }
 })();
