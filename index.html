@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Noor Pro Academy</title>
 <meta name="description" content="منصة تعليمية لتعلم اللغة الإنجليزية والعربية ومهارات الحاسوب.">
-<link rel="icon" type="image/png" href="assets/logo.png">
+<link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;800&display=swap" rel="stylesheet">
@@ -19,7 +19,7 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
 
 <header>
   <nav class="navbar container" aria-label="التنقل الرئيسي">
-    <a class="logo" href="index.html">Noor Pro Academy</a>
+    <a class="logo" href="index.html" aria-label="Noor Pro Academy - الرئيسية"><img class="logo-icon" src="assets/logo-icon.png" alt="" width="44" height="44"><span class="logo-text">Noor Pro Academy</span></a>
     <ul class="nav-links" id="nav-links">
       <li><a href="#top">الرئيسية</a></li>
       <li><a href="#tracks">الدورات</a></li>
@@ -44,7 +44,7 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
         <a class="secondary-btn" href="#tracks">استكشف الدورات</a>
       </div>
     </div>
-    <div class="hero-image"><img src="assets/logo.png" alt="شعار Noor Pro Academy" width="420" height="287"></div>
+    <div class="hero-image"><img src="assets/logo-full.png" alt="شعار Noor Pro Academy" width="360" height="244"></div>
   </div>
 </section>
 
@@ -55,9 +55,9 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
       <p class="section-subtitle">اختر المسار الذي يناسب أهدافك وابدأ رحلتك بخطوات واضحة ومنظمة.</p>
     </div>
     <div class="cards">
-      <div class="card"><div class="card-badge">EN</div><h3>اللغة الإنجليزية</h3><p>تعلم من الصفر حتى الاحتراف في المحادثة والقراءة والكتابة.</p><a href="signup.html" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
-      <div class="card"><div class="card-badge">AR</div><h3>اللغة العربية</h3><p>إتقان النحو والإملاء والبلاغة والتواصل السليم.</p><a href="signup.html" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
-      <div class="card"><div class="card-badge">IT</div><h3>الحاسوب</h3><p>أساسيات الحاسوب والتطبيقات المكتبية والمهارات الرقمية الحديثة.</p><a href="signup.html" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
+      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/english.mp4" poster="assets/videos/english.jpg" muted loop playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار اللغة الإنجليزية" width="720" height="404"></video><div class="card-badge">EN</div></div><h3>اللغة الإنجليزية</h3><p>تعلم من الصفر حتى الاحتراف في المحادثة والقراءة والكتابة.</p><a href="signup.html" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
+      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/arabic.mp4" poster="assets/videos/arabic.jpg" muted loop playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار اللغة العربية" width="720" height="404"></video><div class="card-badge">AR</div></div><h3>اللغة العربية</h3><p>إتقان النحو والإملاء والبلاغة والتواصل السليم.</p><a href="signup.html" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
+      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/computer.mp4" poster="assets/videos/computer.jpg" muted loop playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار الحاسوب" width="720" height="404"></video><div class="card-badge">IT</div></div><h3>الحاسوب</h3><p>أساسيات الحاسوب والتطبيقات المكتبية والمهارات الرقمية الحديثة.</p><a href="signup.html" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
     </div>
   </div>
 </section>

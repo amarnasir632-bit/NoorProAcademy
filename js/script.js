@@ -190,3 +190,19 @@ function setupGoogleButton() {
     });
   }
 })();
+
+/* ===== فيديوهات البطاقات: تعمل فقط أثناء ظهورها على الشاشة ===== */
+(function () {
+  const videos = document.querySelectorAll(".card-video");
+  if (!videos.length) return;
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduce || !("IntersectionObserver" in window)) return; // يبقى الفيديو صورة ثابتة (poster)
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((en) => {
+      const v = en.target;
+      if (en.isIntersecting) { const p = v.play(); if (p && p.catch) p.catch(() => {}); }
+      else v.pause();
+    });
+  }, { threshold: 0.35 });
+  videos.forEach((v) => io.observe(v));
+})();
