@@ -39,6 +39,14 @@ function setupGoogleButton() {
 const DEMO_ACCOUNT_KEY = "noorDemoAccount";
 const DEMO_SESSION_KEY = "noorDemoSession";
 
+/* حساب تجريبي ثابت مكشوف في الكود للمعاينة فقط.
+   تحذير: بياناته ظاهرة لأي شخص يفتح الملف، ولازم يتشال قبل الإنتاج. */
+const FIXED_DEMO_ACCOUNT = {
+  name: "Al-Warith Tech",
+  email: "info@alwarithtech.com",
+  password: "alwarithtech"
+};
+
 function loadDemoAccount() {
   try { return JSON.parse(localStorage.getItem(DEMO_ACCOUNT_KEY)); } catch (e) { return null; }
 }
@@ -63,6 +71,18 @@ function loadDemoAccount() {
     if (!password.value) {
       showStatus("error", "يرجى إدخال كلمة المرور.");
       password.focus();
+      return;
+    }
+
+    const enteredEmail = email.value.trim().toLowerCase();
+    // الحساب التجريبي الثابت يعمل من أي جهاز؛ يُحفظ محلياً لتعمل اللوحة.
+    if (enteredEmail === FIXED_DEMO_ACCOUNT.email && password.value === FIXED_DEMO_ACCOUNT.password) {
+      try {
+        localStorage.setItem(DEMO_ACCOUNT_KEY, JSON.stringify(FIXED_DEMO_ACCOUNT));
+        localStorage.setItem(DEMO_SESSION_KEY, FIXED_DEMO_ACCOUNT.email);
+      } catch (e) { /* تجريبي */ }
+      showStatus("success", "تم تسجيل الدخول، جاري تحويلك إلى لوحة التحكم...");
+      window.setTimeout(() => { window.location.href = "dashboard.html"; }, 500);
       return;
     }
 
