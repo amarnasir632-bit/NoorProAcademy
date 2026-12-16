@@ -33,23 +33,33 @@ function setupGoogleButton() {
   });
 }
 
-/* ===== حساب تجريبي محلي =====
-   تحذير: حفظ كلمة المرور في localStorage تجريبي فقط وغير آمن للإنتاج.
-   للإنتاج يلزم خادم ومصادقة حقيقية (مثل Firebase Auth أو Supabase Auth). */
-const DEMO_ACCOUNT_KEY = "noorDemoAccount";
-const DEMO_SESSION_KEY = "noorDemoSession";
+/* ===== حسابات حقيقية عبر الخادم (Cloudflare Worker + D1) =====
+   يُحفظ رمز الجلسة فقط في localStorage، لا كلمة المرور أبداً. */
+const API_BASE = (window.NOOR_API_BASE || "").replace(/\/$/, "");
+const SESSION_KEY = "noorSessionToken";
 
-/* حساب تجريبي ثابت مكشوف في الكود للمعاينة فقط.
-   تحذير: بياناته ظاهرة لأي شخص يفتح الملف، ولازم يتشال قبل الإنتاج. */
-const FIXED_DEMO_ACCOUNT = {
-  name: "Al-Warith Tech",
-  email: "info@alwarithtech.com",
-  password: "alwarithtech"
-};
-
-function loadDemoAccount() {
-  try { return JSON.parse(localStorage.getItem(DEMO_ACCOUNT_KEY)); } catch (e) { return null; }
+async function api(path, opts = {}) {
+  if (!API_BASE) throw new Error("الخادم غير مربوط بعد. تواصل مع إدارة الأكاديمية.");
+  let res;
+  try {
+    res = await fetch(API_BASE + path, {
+      ...opts,
+      headers: {
+        "Content-Type": "application/json",
+        ...(localStorage.getItem(SESSION_KEY)
+          ? { Authorization: "Bearer " + localStorage.getItem(SESSION_KEY) } : {}),
+        ...(opts.headers || {}),
+      },
+    });
+  } catch (e) {
+    throw new Error("تعذر الاتصال بالخادم. تحقق من الإنترنت وحاول مرة أخرى.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "حدث خطأ. حاول مرة أخرى.");
+  return data;
 }
+const saveSession = (token) => { try { localStorage.setItem(SESSION_KEY, token); } catch (e) {} };
+const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} };
 
 /* ===== تسجيل الدخول ===== */
 (() => {
@@ -57,48 +67,32 @@ function loadDemoAccount() {
   if (!form) return;
   setupPasswordToggle();
   setupGoogleButton();
+  const forgot = document.querySelector(".forgot");
+  if (forgot) forgot.addEventListener("click", async (e) => {
+    e.preventDefault();
+    try { await api("/api/auth/forgot", { method: "POST", body: "{}" }); }
+    catch (err) { showStatus("info", err.message); }
+  });
 
-  form.addEventListener("submit", (event) => {
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const email = $("email");
-    const password = $("password");
-
-    if (!email.checkValidity()) {
-      showStatus("error", "يرجى إدخال بريد إلكتروني صحيح.");
-      email.focus();
-      return;
-    }
-    if (!password.value) {
-      showStatus("error", "يرجى إدخال كلمة المرور.");
-      password.focus();
-      return;
-    }
-
-    const enteredEmail = email.value.trim().toLowerCase();
-    // الحساب التجريبي الثابت يعمل من أي جهاز؛ يُحفظ محلياً لتعمل اللوحة.
-    if (enteredEmail === FIXED_DEMO_ACCOUNT.email && password.value === FIXED_DEMO_ACCOUNT.password) {
-      try {
-        localStorage.setItem(DEMO_ACCOUNT_KEY, JSON.stringify(FIXED_DEMO_ACCOUNT));
-        localStorage.setItem(DEMO_SESSION_KEY, FIXED_DEMO_ACCOUNT.email);
-      } catch (e) { /* تجريبي */ }
+    const email = $("email"), password = $("password");
+    if (!email.checkValidity()) { showStatus("error", "يرجى إدخال بريد إلكتروني صحيح."); email.focus(); return; }
+    if (!password.value) { showStatus("error", "يرجى إدخال كلمة المرور."); password.focus(); return; }
+    const btn = form.querySelector(".auth-btn");
+    btn.disabled = true;
+    try {
+      const data = await api("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email: email.value.trim(), password: password.value }),
+      });
+      saveSession(data.token);
       showStatus("success", "تم تسجيل الدخول، جاري تحويلك إلى لوحة التحكم...");
-      window.setTimeout(() => { window.location.href = "dashboard.html"; }, 500);
-      return;
+      window.setTimeout(() => { window.location.href = "dashboard.html"; }, 400);
+    } catch (err) {
+      showStatus("error", err.message);
+      btn.disabled = false;
     }
-
-    const account = loadDemoAccount();
-    if (!account) {
-      showStatus("error", "لا يوجد حساب محفوظ على هذا الجهاز بعد. أنشئ حساباً أولاً من صفحة إنشاء حساب.");
-      return;
-    }
-    if (account.email !== email.value.trim().toLowerCase() || account.password !== password.value) {
-      showStatus("error", "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
-      return;
-    }
-
-    try { localStorage.setItem(DEMO_SESSION_KEY, account.email); } catch (e) { /* تجريبي */ }
-    showStatus("success", "تم تسجيل الدخول، جاري تحويلك إلى لوحة التحكم...");
-    window.setTimeout(() => { window.location.href = "dashboard.html"; }, 500);
   });
 })();
 
@@ -115,50 +109,39 @@ function loadDemoAccount() {
   const text = $("strengthText");
   const matchMsg = $("matchMsg");
 
-  // قوة كلمة المرور: الطول أساسي، ثم تنوّع الأحرف.
   const scorePassword = (v) => {
     if (!v) return 0;
-    if (v.length < 8) return 1; // ضعيفة دائماً تحت 8 أحرف
+    if (v.length < 8) return 1;
     const kinds = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((r) => r.test(v)).length;
     if (kinds <= 1) return 1;
     if (kinds === 2) return v.length >= 12 ? 3 : 2;
     return v.length >= 10 ? 3 : 2;
   };
-
   const LEVELS = [
     { w: "0%", c: "transparent", t: "قوة كلمة المرور", tc: "var(--muted)" },
     { w: "33%", c: "var(--red)", t: "ضعيفة", tc: "var(--red)" },
     { w: "66%", c: "var(--orange)", t: "متوسطة", tc: "var(--orange)" },
     { w: "100%", c: "var(--green)", t: "قوية", tc: "var(--green)" }
   ];
-
   const updateStrength = () => {
     const l = LEVELS[scorePassword(password.value)];
-    fill.style.width = l.w;
-    fill.style.background = l.c;
-    text.textContent = l.t;
-    text.style.color = l.tc;
+    fill.style.width = l.w; fill.style.background = l.c;
+    text.textContent = l.t; text.style.color = l.tc;
   };
-
   const updateMatch = () => {
-    if (!confirmPassword.value) {
-      matchMsg.textContent = "";
-    } else if (password.value === confirmPassword.value) {
-      matchMsg.textContent = "✓ كلمات المرور متطابقة";
-      matchMsg.style.color = "var(--green)";
+    if (!confirmPassword.value) matchMsg.textContent = "";
+    else if (password.value === confirmPassword.value) {
+      matchMsg.textContent = "✓ كلمات المرور متطابقة"; matchMsg.style.color = "var(--green)";
     } else {
-      matchMsg.textContent = "✗ كلمات المرور غير متطابقة";
-      matchMsg.style.color = "var(--red)";
+      matchMsg.textContent = "✗ كلمات المرور غير متطابقة"; matchMsg.style.color = "var(--red)";
     }
   };
-
   password.addEventListener("input", () => { updateStrength(); updateMatch(); });
   confirmPassword.addEventListener("input", updateMatch);
 
-  form.addEventListener("submit", (event) => {
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const fail = (msg, el) => { showStatus("error", msg); el.focus(); };
-
     if (!$("firstName").value.trim()) return fail("يرجى إدخال الاسم الأول.", $("firstName"));
     if (!$("lastName").value.trim()) return fail("يرجى إدخال الاسم الأخير.", $("lastName"));
     if (!$("email").checkValidity()) return fail("يرجى إدخال بريد إلكتروني صحيح.", $("email"));
@@ -166,21 +149,26 @@ function loadDemoAccount() {
     if (password.value !== confirmPassword.value) return fail("كلمات المرور غير متطابقة.", confirmPassword);
     if (!$("terms").checked) return fail("يرجى الموافقة على الشروط والأحكام للمتابعة.", $("terms"));
 
-    // تجريبي فقط: الحفظ في localStorage على هذا الجهاز، وغير آمن للإنتاج.
-    const account = {
-      name: ($("firstName").value.trim() + " " + $("lastName").value.trim()).trim(),
-      email: $("email").value.trim().toLowerCase(),
-      password: password.value
-    };
+    const btn = form.querySelector(".auth-btn");
+    btn.disabled = true;
     try {
-      localStorage.setItem(DEMO_ACCOUNT_KEY, JSON.stringify(account));
-      localStorage.setItem(DEMO_SESSION_KEY, account.email);
-    } catch (e) {
-      showStatus("error", "تعذر حفظ الحساب على هذا الجهاز.");
-      return;
+      const data = await api("/api/auth/signup", {
+        method: "POST",
+        body: JSON.stringify({
+          firstName: $("firstName").value.trim(),
+          lastName: $("lastName").value.trim(),
+          email: $("email").value.trim(),
+          password: password.value,
+          terms: true,
+        }),
+      });
+      saveSession(data.token);
+      showStatus("success", "تم إنشاء الحساب، جاري تحويلك إلى لوحة التحكم...");
+      window.setTimeout(() => { window.location.href = "dashboard.html"; }, 400);
+    } catch (err) {
+      showStatus("error", err.message);
+      btn.disabled = false;
     }
-    showStatus("success", "تم إنشاء الحساب التجريبي، جاري تحويلك إلى لوحة التحكم...");
-    window.setTimeout(() => { window.location.href = "dashboard.html"; }, 500);
   });
 })();
 
@@ -245,23 +233,73 @@ function loadDemoAccount() {
   videos.forEach((v) => io.observe(v));
 })();
 
-/* ===== لوحة التحكم التجريبية ===== */
+/* ===== لوحة التحكم: مسارات ودروس من الخادم ===== */
 (() => {
   if (!document.body.classList.contains("page-dashboard")) return;
-  const account = loadDemoAccount();
-  let session = null;
-  try { session = localStorage.getItem(DEMO_SESSION_KEY); } catch (e) { /* تجريبي */ }
-  if (!account || session !== account.email) {
-    window.location.href = "login.html";
-    return;
-  }
-  const nameEl = $("userName");
-  if (nameEl) nameEl.textContent = account.name || account.email;
   const logout = $("logoutBtn");
-  if (logout) {
-    logout.addEventListener("click", () => {
-      try { localStorage.removeItem(DEMO_SESSION_KEY); } catch (e) { /* تجريبي */ }
+  if (logout) logout.addEventListener("click", async () => {
+    try { await api("/api/auth/logout", { method: "POST", body: "{}" }); } catch (e) {}
+    clearSession();
+    window.location.href = "login.html";
+  });
+
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  (async () => {
+    let data;
+    try {
+      data = await api("/api/me/dashboard");
+    } catch (e) {
+      clearSession();
       window.location.href = "login.html";
-    });
-  }
+      return;
+    }
+    const nameEl = $("userName");
+    if (nameEl) nameEl.textContent = data.user.name || data.user.email;
+    const adminLink = $("adminLink");
+    if (adminLink && data.user.role === "admin") adminLink.style.display = "";
+
+    const cards = $("trackCards");
+    if (cards) {
+      cards.innerHTML = data.tracks.map((t) => {
+        const enrolled = data.enrolled.includes(t.id);
+        const lessons = data.videos.filter((v) => v.track_id === t.id);
+        return `<div class="card"><div class="card-badge">${esc(t.badge)}</div>
+          <h3>${esc(t.title)}</h3>
+          ${enrolled
+            ? (lessons.length
+              ? lessons.map((v) =>
+                  `<p><button type="button" class="card-link lesson-btn" data-video="${esc(v.id)}">▶ ${esc(v.title)}</button></p>`).join("")
+              : "<p>لا توجد دروس مرفوعة بعد في هذا المسار.</p>")
+            : `<p>سجّل في المسار لمشاهدة دروسه.</p>
+               <button type="button" class="card-link enroll-btn" data-track="${esc(t.id)}">سجّل في المسار ←</button>`}
+        </div>`;
+      }).join("");
+
+      cards.querySelectorAll(".enroll-btn").forEach((btn) =>
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          try {
+            await api("/api/enrollments", { method: "POST", body: JSON.stringify({ trackId: btn.dataset.track }) });
+            window.location.reload();
+          } catch (e) { btn.disabled = false; alert(e.message); }
+        }));
+
+      cards.querySelectorAll(".lesson-btn").forEach((btn) =>
+        btn.addEventListener("click", async () => {
+          try {
+            const { url } = await api(`/api/videos/${btn.dataset.video}/stream-token`, { method: "POST", body: "{}" });
+            const player = $("lessonPlayer");
+            const box = $("playerBox");
+            if (player && box) {
+              player.src = API_BASE + url;
+              box.style.display = "";
+              box.scrollIntoView({ behavior: "smooth" });
+              player.play().catch(() => {});
+            }
+          } catch (e) { alert(e.message); }
+        }));
+    }
+  })();
 })();

@@ -1,0 +1,19 @@
+name = "noor-api"
+main = "src/index.js"
+compatibility_date = "2026-12-16"
+
+# بعد إنشاء قاعدة D1 باسم noor-db ضع database_id الحقيقي هنا.
+[[d1_databases]]
+binding = "DB"
+database_name = "noor-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+# حاوية R2 لفيديوهات الدروس (خاصة، لا تُفتح للعامة).
+[[r2_buckets]]
+binding = "VIDEOS"
+bucket_name = "noor-videos"
+
+[vars]
+# بريد الإدارة: من يسجّل به يصبح admin ويقدر يرفع فيديوهات.
+ADMIN_EMAILS = "info@alwarithtech.com"
+ALLOWED_ORIGINS = "https://amarnasir632-bit.github.io,http://localhost:8000,http://127.0.0.1:8000"

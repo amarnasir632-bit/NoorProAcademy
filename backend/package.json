@@ -1,0 +1,1 @@
+{"devDependencies":{"wrangler":"^4.0.0"},"name":"noor-api","private":true,"scripts":{"db:init":"wrangler d1 execute noor-db --remote --file=schema.sql","deploy":"wrangler deploy","dev":"wrangler dev","test":"node --test test/api.test.js"},"type":"module"}

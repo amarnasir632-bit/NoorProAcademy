@@ -26,6 +26,7 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
     </ul>
     <div class="nav-buttons">
       <button id="theme-toggle" class="theme-btn" type="button" aria-label="تفعيل الوضع الليلي">🌙</button>
+      <a id="adminLink" class="login-nav-btn" href="admin.html" style="display:none">رفع الدروس</a>
       <button id="logoutBtn" class="login-nav-btn logout-btn" type="button">تسجيل الخروج</button>
     </div>
     <button class="menu-btn" type="button" aria-label="فتح القائمة" aria-expanded="false" aria-controls="nav-links">☰</button>
@@ -35,7 +36,7 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
 <section class="dashboard-hero">
   <div class="container">
     <h1>مرحباً، <span id="userName">طالبنا</span></h1>
-    <p>هذه لوحة تحكم تجريبية. اختر مسارك وابدأ رحلة التعلم.</p>
+    <p>اختر مسارك وابدأ رحلة التعلم.</p>
   </div>
 </section>
 
@@ -45,10 +46,9 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
       <h2 class="section-title">مساراتك التعليمية</h2>
       <p class="section-subtitle">ثلاثة مسارات متاحة الآن في الأكاديمية.</p>
     </div>
-    <div class="cards">
-      <div class="card"><div class="card-badge">EN</div><h3>اللغة الإنجليزية</h3><p>تعلم من الصفر حتى الاحتراف في المحادثة والقراءة والكتابة.</p><a href="index.html#tracks" class="card-link">استكشف المسار <span aria-hidden="true">←</span></a></div>
-      <div class="card"><div class="card-badge">AR</div><h3>اللغة العربية</h3><p>إتقان النحو والإملاء والبلاغة والتواصل السليم.</p><a href="index.html#tracks" class="card-link">استكشف المسار <span aria-hidden="true">←</span></a></div>
-      <div class="card"><div class="card-badge">IT</div><h3>الحاسوب</h3><p>أساسيات الحاسوب والتطبيقات المكتبية والمهارات الرقمية الحديثة.</p><a href="index.html#tracks" class="card-link">استكشف المسار <span aria-hidden="true">←</span></a></div>
+    <div class="cards" id="trackCards"><p>جارٍ تحميل مساراتك...</p></div>
+    <div id="playerBox" style="display:none;margin-top:24px">
+      <video id="lessonPlayer" controls playsinline style="width:100%;max-width:880px;border-radius:16px;background:#000"></video>
     </div>
   </div>
 </section>
@@ -60,6 +60,7 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
   </div>
 </footer>
 
+<script src="js/config.js"></script>
 <script src="js/script.js"></script>
 </body>
 </html>

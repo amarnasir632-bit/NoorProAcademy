@@ -1,0 +1,330 @@
+// Noor Pro Academy API — Cloudflare Worker + D1 + R2
+// Auth (PBKDF2 + hashed session tokens), enrollments, admin video upload to R2
+// (chunked multipart for large lessons), enrolled-only streaming with Range.
+
+const TRACKS = [
+  { id: "english", title: "اللغة الإنجليزية", badge: "EN" },
+  { id: "arabic", title: "اللغة العربية", badge: "AR" },
+  { id: "computer", title: "الحاسوب", badge: "IT" },
+];
+const SESSION_DAYS = 30;
+const STREAM_TOKEN_HOURS = 2;
+const MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024; // 2GB ceiling; R2 multipart handles it in parts
+const VIDEO_TYPES = { "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov" };
+
+const enc = new TextEncoder();
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const now = () => Math.floor(Date.now() / 1000);
+const uid = () => crypto.randomUUID();
+
+async function sha256(text) {
+  return hex(await crypto.subtle.digest("SHA-256", enc.encode(text)));
+}
+async function hashPassword(password, saltB64) {
+  const salt = saltB64 ? unb64(saltB64) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations: 100000 }, key, 256);
+  return { hash: b64(bits), salt: b64(salt.buffer) };
+}
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+function corsHeaders(env, req) {
+  const origin = req.headers.get("Origin") || "";
+  const allowed = (env.ALLOWED_ORIGINS ||
+    "https://amarnasir632-bit.github.io,http://localhost:8000,http://127.0.0.1:8000")
+    .split(",").map((s) => s.trim());
+  return {
+    "Access-Control-Allow-Origin": allowed.includes(origin) ? origin : allowed[0],
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization,Content-Type,Range",
+    "Access-Control-Expose-Headers": "Content-Range,Accept-Ranges,Content-Length",
+    "Vary": "Origin",
+  };
+}
+const json = (env, req, data, status = 200) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders(env, req) },
+  });
+const fail = (env, req, status, message) => json(env, req, { error: message }, status);
+
+async function body(req) {
+  try { return await req.json(); } catch { return {}; }
+}
+const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e || "");
+
+async function currentUser(env, req) {
+  const auth = req.headers.get("Authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  if (!token) return null;
+  const row = await env.DB.prepare(
+    `SELECT u.id,u.first_name,u.last_name,u.email,u.role FROM sessions s
+     JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`)
+    .bind(await sha256(token), now()).first();
+  return row || null;
+}
+const publicUser = (u) => ({
+  id: u.id, name: `${u.first_name} ${u.last_name}`.trim(),
+  firstName: u.first_name, lastName: u.last_name, email: u.email, role: u.role,
+});
+async function newSession(env, userId) {
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
+  await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)")
+    .bind(await sha256(token), userId, now() + SESSION_DAYS * 86400, now()).run();
+  return token;
+}
+const isAdminEmail = (env, email) =>
+  (env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).includes(email);
+
+async function signup(env, req) {
+  const b = await body(req);
+  const firstName = String(b.firstName || "").trim();
+  const lastName = String(b.lastName || "").trim();
+  const email = String(b.email || "").trim().toLowerCase();
+  const password = String(b.password || "");
+  if (!firstName || !lastName) return fail(env, req, 400, "يرجى إدخال الاسم الأول والأخير.");
+  if (!validEmail(email)) return fail(env, req, 400, "يرجى إدخال بريد إلكتروني صحيح.");
+  if (password.length < 8) return fail(env, req, 400, "يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.");
+  if (b.terms !== true) return fail(env, req, 400, "يرجى الموافقة على الشروط والأحكام للمتابعة.");
+  const exists = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
+  if (exists) return fail(env, req, 409, "يوجد حساب بهذا البريد الإلكتروني. سجّل دخولك.");
+  const { hash, salt } = await hashPassword(password);
+  const id = uid();
+  const role = isAdminEmail(env, email) ? "admin" : "student";
+  await env.DB.prepare(
+    "INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,created_at) VALUES(?,?,?,?,?,?,?,?)")
+    .bind(id, firstName, lastName, email, hash, salt, role, now()).run();
+  const user = { id, first_name: firstName, last_name: lastName, email, role };
+  return json(env, req, { token: await newSession(env, id), user: publicUser(user) }, 201);
+}
+
+async function login(env, req) {
+  const b = await body(req);
+  const email = String(b.email || "").trim().toLowerCase();
+  const password = String(b.password || "");
+  const u = await env.DB.prepare("SELECT * FROM users WHERE email=?").bind(email).first();
+  if (!u) return fail(env, req, 401, "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
+  const { hash } = await hashPassword(password, u.password_salt);
+  if (!timingSafeEqual(hash, u.password_hash))
+    return fail(env, req, 401, "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
+  if (isAdminEmail(env, email) && u.role !== "admin") {
+    await env.DB.prepare("UPDATE users SET role='admin' WHERE id=?").bind(u.id).run();
+    u.role = "admin";
+  }
+  return json(env, req, { token: await newSession(env, u.id), user: publicUser(u) });
+}
+
+async function dashboard(env, req, user) {
+  const enr = await env.DB.prepare("SELECT track_id FROM enrollments WHERE user_id=?")
+    .bind(user.id).all();
+  const enrolled = enr.results.map((r) => r.track_id);
+  let videos = [];
+  if (enrolled.length || user.role === "admin") {
+    const marks = enrolled.map(() => "?").join(",");
+    const q = user.role === "admin"
+      ? "SELECT id,track_id,title,size_bytes,created_at FROM videos ORDER BY created_at DESC"
+      : `SELECT id,track_id,title,size_bytes,created_at FROM videos WHERE track_id IN (${marks}) ORDER BY created_at DESC`;
+    const stmt = env.DB.prepare(q);
+    videos = (await (enrolled.length && user.role !== "admin" ? stmt.bind(...enrolled) : stmt).all()).results;
+  }
+  return json(env, req, { user: publicUser(user), tracks: TRACKS, enrolled, videos });
+}
+
+// ---- Video upload to R2 (admin, chunked multipart) ----
+async function requireAdmin(env, req) {
+  const user = await currentUser(env, req);
+  if (!user) return { error: fail(env, req, 401, "سجّل دخولك أولاً.") };
+  if (user.role !== "admin") return { error: fail(env, req, 403, "رفع الفيديوهات للإدارة فقط.") };
+  return { user };
+}
+
+async function uploadInit(env, req) {
+  const { user, error } = await requireAdmin(env, req);
+  if (error) return error;
+  const b = await body(req);
+  const title = String(b.title || "").trim();
+  const trackId = String(b.trackId || "");
+  const size = Number(b.sizeBytes || 0);
+  const ext = VIDEO_TYPES[String(b.contentType || "")];
+  if (!title) return fail(env, req, 400, "اكتب عنوان الدرس.");
+  if (!TRACKS.some((t) => t.id === trackId)) return fail(env, req, 400, "اختر مساراً صحيحاً.");
+  if (!ext) return fail(env, req, 400, "صيغة الفيديو يجب أن تكون MP4 أو WebM أو MOV.");
+  if (!size || size > MAX_VIDEO_BYTES) return fail(env, req, 400, "حجم الفيديو غير صالح (الحد 2GB).");
+  const id = uid();
+  const key = `videos/${trackId}/${id}.${ext}`;
+  const mp = await env.VIDEOS.createMultipartUpload(key, {
+    httpMetadata: { contentType: b.contentType },
+  });
+  await env.DB.prepare(
+    `INSERT INTO videos(id,track_id,title,r2_key,content_type,size_bytes,status,uploaded_by,created_at)
+     VALUES(?,?,?,?,?,?, 'uploading',?,?)`)
+    .bind(id, trackId, title, key, b.contentType, size, user.id, now()).run();
+  return json(env, req, { videoId: id, key, uploadId: mp.uploadId, partSize: 8 * 1024 * 1024 }, 201);
+}
+
+async function uploadPart(env, req, url) {
+  const { error } = await requireAdmin(env, req);
+  if (error) return error;
+  const key = url.searchParams.get("key") || "";
+  const uploadId = url.searchParams.get("uploadId") || "";
+  const partNumber = Number(url.searchParams.get("partNumber") || 0);
+  if (!key.startsWith("videos/") || !uploadId || partNumber < 1)
+    return fail(env, req, 400, "بيانات جزء الرفع ناقصة.");
+  const mp = env.VIDEOS.resumeMultipartUpload(key, uploadId);
+  const part = await mp.uploadPart(partNumber, req.body);
+  return json(env, req, { partNumber: part.partNumber, etag: part.etag });
+}
+
+async function uploadComplete(env, req) {
+  const { error } = await requireAdmin(env, req);
+  if (error) return error;
+  const b = await body(req);
+  const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(String(b.videoId || "")).first();
+  if (!video || video.status !== "uploading") return fail(env, req, 404, "عملية الرفع غير موجودة.");
+  const parts = Array.isArray(b.parts) ? b.parts
+    .map((p) => ({ partNumber: Number(p.partNumber), etag: String(p.etag) }))
+    .sort((a, c) => a.partNumber - c.partNumber) : [];
+  if (!parts.length) return fail(env, req, 400, "لا توجد أجزاء مرفوعة.");
+  const mp = env.VIDEOS.resumeMultipartUpload(video.r2_key, String(b.uploadId || ""));
+  await mp.complete(parts);
+  await env.DB.prepare("UPDATE videos SET status='ready' WHERE id=?").bind(video.id).run();
+  return json(env, req, { ok: true, videoId: video.id });
+}
+
+async function uploadAbort(env, req) {
+  const { error } = await requireAdmin(env, req);
+  if (error) return error;
+  const b = await body(req);
+  const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(String(b.videoId || "")).first();
+  if (video) {
+    try { await env.VIDEOS.resumeMultipartUpload(video.r2_key, String(b.uploadId || "")).abort(); } catch {}
+    await env.DB.prepare("DELETE FROM videos WHERE id=?").bind(video.id).run();
+  }
+  return json(env, req, { ok: true });
+}
+
+async function deleteVideo(env, req, id) {
+  const { error } = await requireAdmin(env, req);
+  if (error) return error;
+  const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(id).first();
+  if (!video) return fail(env, req, 404, "الفيديو غير موجود.");
+  await env.VIDEOS.delete(video.r2_key);
+  await env.DB.prepare("DELETE FROM videos WHERE id=?").bind(id).run();
+  return json(env, req, { ok: true });
+}
+
+// ---- Streaming (enrolled students / admin) ----
+async function canWatch(env, user, video) {
+  if (user.role === "admin") return true;
+  const row = await env.DB.prepare("SELECT 1 AS ok FROM enrollments WHERE user_id=? AND track_id=?")
+    .bind(user.id, video.track_id).first();
+  return !!row;
+}
+
+async function streamToken(env, req, id) {
+  const user = await currentUser(env, req);
+  if (!user) return fail(env, req, 401, "سجّل دخولك أولاً.");
+  const video = await env.DB.prepare("SELECT * FROM videos WHERE id=? AND status='ready'").bind(id).first();
+  if (!video) return fail(env, req, 404, "الفيديو غير موجود.");
+  if (!(await canWatch(env, user, video)))
+    return fail(env, req, 403, "سجّل في هذا المسار أولاً لمشاهدة الدرس.");
+  const token = hex(crypto.getRandomValues(new Uint8Array(24)).buffer);
+  await env.DB.prepare("INSERT INTO stream_tokens(token_hash,video_id,user_id,expires_at) VALUES(?,?,?,?)")
+    .bind(await sha256(token), id, user.id, now() + STREAM_TOKEN_HOURS * 3600).run();
+  return json(env, req, { url: `/api/videos/${id}/stream?t=${token}` });
+}
+
+export function parseRange(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header || "");
+  if (!m || (m[1] === "" && m[2] === "")) return null;
+  let start, end;
+  if (m[1] === "") { start = Math.max(0, size - Number(m[2])); end = size - 1; }
+  else { start = Number(m[1]); end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1); }
+  if (start > end || start >= size) return "invalid";
+  return { offset: start, length: end - start + 1, start, end };
+}
+
+async function stream(env, req, url, id) {
+  const t = url.searchParams.get("t") || "";
+  const row = t && await env.DB.prepare(
+    "SELECT video_id FROM stream_tokens WHERE token_hash=? AND expires_at>?")
+    .bind(await sha256(t), now()).first();
+  if (!row || row.video_id !== id) return fail(env, req, 401, "رابط المشاهدة منتهي. حدّث الصفحة.");
+  const video = await env.DB.prepare("SELECT * FROM videos WHERE id=? AND status='ready'").bind(id).first();
+  if (!video) return fail(env, req, 404, "الفيديو غير موجود.");
+  const range = parseRange(req.headers.get("Range"), video.size_bytes);
+  if (range === "invalid")
+    return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${video.size_bytes}`, ...corsHeaders(env, req) } });
+  const obj = await env.VIDEOS.get(video.r2_key, range ? { range: { offset: range.offset, length: range.length } } : undefined);
+  if (!obj) return fail(env, req, 404, "ملف الفيديو غير موجود في التخزين.");
+  const headers = {
+    "Content-Type": video.content_type,
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "private, no-store",
+    ...corsHeaders(env, req),
+  };
+  if (range) {
+    headers["Content-Range"] = `bytes ${range.start}-${range.end}/${video.size_bytes}`;
+    headers["Content-Length"] = String(range.length);
+    return new Response(obj.body, { status: 206, headers });
+  }
+  headers["Content-Length"] = String(video.size_bytes);
+  return new Response(obj.body, { status: 200, headers });
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const path = url.pathname.replace(/\/$/, "") || "/";
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(env, req) });
+    try {
+      if (path === "/api/health") return json(env, req, { ok: true, service: "noor-api" });
+      if (path === "/api/tracks" && req.method === "GET") return json(env, req, { tracks: TRACKS });
+      if (path === "/api/auth/signup" && req.method === "POST") return signup(env, req);
+      if (path === "/api/auth/login" && req.method === "POST") return login(env, req);
+      if (path === "/api/auth/forgot" && req.method === "POST")
+        return fail(env, req, 501, "استعادة كلمة المرور بالبريد غير مفعّلة بعد. تواصل مع إدارة الأكاديمية.");
+
+      const videoStream = path.match(/^\/api\/videos\/([\w-]+)\/stream$/);
+      if (videoStream && req.method === "GET") return stream(env, req, url, videoStream[1]);
+      const videoToken = path.match(/^\/api\/videos\/([\w-]+)\/stream-token$/);
+      if (videoToken && req.method === "POST") return streamToken(env, req, videoToken[1]);
+
+      if (path === "/api/admin/videos/init" && req.method === "POST") return uploadInit(env, req);
+      if (path === "/api/admin/videos/part" && req.method === "PUT") return uploadPart(env, req, url);
+      if (path === "/api/admin/videos/complete" && req.method === "POST") return uploadComplete(env, req);
+      if (path === "/api/admin/videos/abort" && req.method === "POST") return uploadAbort(env, req);
+      const videoDelete = path.match(/^\/api\/admin\/videos\/([\w-]+)$/);
+      if (videoDelete && req.method === "DELETE") return deleteVideo(env, req, videoDelete[1]);
+
+      const user = await currentUser(env, req);
+      if (!user) return fail(env, req, 401, "سجّل دخولك أولاً.");
+      if (path === "/api/auth/me" && req.method === "GET") return json(env, req, { user: publicUser(user) });
+      if (path === "/api/auth/logout" && req.method === "POST") {
+        const token = (req.headers.get("Authorization") || "").slice(7);
+        await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha256(token)).run();
+        return json(env, req, { ok: true });
+      }
+      if (path === "/api/me/dashboard" && req.method === "GET") return dashboard(env, req, user);
+      if (path === "/api/enrollments" && req.method === "POST") {
+        const b = await body(req);
+        if (!TRACKS.some((t) => t.id === b.trackId)) return fail(env, req, 400, "اختر مساراً صحيحاً.");
+        await env.DB.prepare("INSERT OR IGNORE INTO enrollments(user_id,track_id,created_at) VALUES(?,?,?)")
+          .bind(user.id, b.trackId, now()).run();
+        return json(env, req, { ok: true, trackId: b.trackId }, 201);
+      }
+      return fail(env, req, 404, "المسار غير موجود.");
+    } catch (e) {
+      console.error(e);
+      return fail(env, req, 500, "حدث خطأ في الخادم. حاول مرة أخرى.");
+    }
+  },
+};

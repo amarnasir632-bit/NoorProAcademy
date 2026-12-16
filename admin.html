@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>رفع الدروس - Noor Pro Academy</title>
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-auth">
+<div class="auth-wrapper">
+  <main class="auth-form-side">
+    <div class="form-container">
+      <a class="logo" href="dashboard.html"><img class="logo-icon" src="assets/logo-icon.png" alt="" width="44" height="44"><span class="logo-text">Noor Pro Academy</span></a>
+      <h1>رفع درس فيديو</h1>
+      <p class="subtitle">يُرفع الفيديو إلى تخزين R2 على أجزاء، ويظهر للطلاب المسجّلين في المسار.</p>
+      <form id="uploadForm" novalidate>
+        <div class="input-group">
+          <label for="title">عنوان الدرس</label>
+          <input type="text" id="title" placeholder="الدرس الأول: ..." required>
+        </div>
+        <div class="input-group">
+          <label for="track">المسار</label>
+          <select id="track" required>
+            <option value="english">اللغة الإنجليزية</option>
+            <option value="arabic">اللغة العربية</option>
+            <option value="computer">الحاسوب</option>
+          </select>
+        </div>
+        <div class="input-group">
+          <label for="file">ملف الفيديو (MP4 / WebM / MOV)</label>
+          <input type="file" id="file" accept="video/mp4,video/webm,video/quicktime" required>
+        </div>
+        <div class="password-strength" id="progressBox" style="display:none">
+          <div class="strength-bar"><div id="progressFill" style="width:0%"></div></div>
+          <span id="progressText">0%</span>
+        </div>
+        <button type="submit" class="auth-btn" id="uploadBtn">رفع الدرس</button>
+        <div class="form-status" id="formStatus" role="status" aria-live="polite"></div>
+      </form>
+      <p class="switch-text"><a href="dashboard.html">عودة إلى لوحة التحكم</a></p>
+    </div>
+  </main>
+</div>
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const API_BASE = (window.NOOR_API_BASE || "").replace(/\/$/, "");
+const token = localStorage.getItem("noorSessionToken");
+if (!token) window.location.href = "login.html";
+
+function showStatus(type, message) {
+  const box = $("formStatus");
+  box.className = "form-status show " + type;
+  box.textContent = message;
+}
+async function api(path, opts = {}) {
+  const res = await fetch(API_BASE + path, {
+    ...opts,
+    headers: { Authorization: "Bearer " + token, ...(opts.headers || {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "حدث خطأ أثناء الرفع.");
+  return data;
+}
+
+$("uploadForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const file = $("file").files[0];
+  const title = $("title").value.trim();
+  if (!title) return showStatus("error", "اكتب عنوان الدرس.");
+  if (!file) return showStatus("error", "اختر ملف الفيديو.");
+  const btn = $("uploadBtn");
+  btn.disabled = true;
+  $("progressBox").style.display = "";
+  let init = null;
+  try {
+    init = await api("/api/admin/videos/init", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title, trackId: $("track").value,
+        sizeBytes: file.size, contentType: file.type || "video/mp4",
+      }),
+    });
+    const partSize = init.partSize || 8 * 1024 * 1024;
+    const parts = [];
+    let partNumber = 1;
+    for (let start = 0; start < file.size; start += partSize, partNumber++) {
+      const chunk = file.slice(start, Math.min(start + partSize, file.size));
+      const part = await api(
+        `/api/admin/videos/part?key=${encodeURIComponent(init.key)}&uploadId=${encodeURIComponent(init.uploadId)}&partNumber=${partNumber}`,
+        { method: "PUT", body: chunk });
+      parts.push(part);
+      const pct = Math.round((Math.min(start + partSize, file.size) / file.size) * 100);
+      $("progressFill").style.width = pct + "%";
+      $("progressText").textContent = pct + "%";
+    }
+    await api("/api/admin/videos/complete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ videoId: init.videoId, uploadId: init.uploadId, parts }),
+    });
+    showStatus("success", "تم رفع الدرس، وهو ظاهر الآن للطلاب المسجّلين في المسار.");
+    $("uploadForm").reset();
+  } catch (err) {
+    if (init) {
+      try {
+        await api("/api/admin/videos/abort", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ videoId: init.videoId, uploadId: init.uploadId }),
+        });
+      } catch (_) {}
+    }
+    showStatus("error", err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
