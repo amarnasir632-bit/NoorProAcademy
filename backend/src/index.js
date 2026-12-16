@@ -84,6 +84,16 @@ async function newSession(env, userId) {
 const isAdminEmail = (env, email) =>
   (env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).includes(email);
 
+// Admin role is NEVER granted by email alone: registering with an admin email
+// also requires the ADMIN_SIGNUP_CODE Worker secret (set in Cloudflare, never
+// in this repo). Fail closed when the secret is missing or too short, so the
+// admin email cannot be squatted before the secret is configured.
+async function validAdminCode(env, code) {
+  const secret = String(env.ADMIN_SIGNUP_CODE || "");
+  if (secret.length < 16 || !code) return false;
+  return timingSafeEqual(await sha256(String(code)), await sha256(secret));
+}
+
 async function signup(env, req) {
   const b = await body(req);
   const firstName = String(b.firstName || "").trim();
@@ -96,9 +106,12 @@ async function signup(env, req) {
   if (b.terms !== true) return fail(env, req, 400, "يرجى الموافقة على الشروط والأحكام للمتابعة.");
   const exists = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
   if (exists) return fail(env, req, 409, "يوجد حساب بهذا البريد الإلكتروني. سجّل دخولك.");
+  const adminEmail = isAdminEmail(env, email);
+  if (adminEmail && !(await validAdminCode(env, b.adminCode)))
+    return fail(env, req, 403, "تسجيل حساب الإدارة يتطلب رمز الإدارة السري الصحيح.");
   const { hash, salt } = await hashPassword(password);
   const id = uid();
-  const role = isAdminEmail(env, email) ? "admin" : "student";
+  const role = adminEmail ? "admin" : "student";
   await env.DB.prepare(
     "INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,created_at) VALUES(?,?,?,?,?,?,?,?)")
     .bind(id, firstName, lastName, email, hash, salt, role, now()).run();
@@ -115,10 +128,8 @@ async function login(env, req) {
   const { hash } = await hashPassword(password, u.password_salt);
   if (!timingSafeEqual(hash, u.password_hash))
     return fail(env, req, 401, "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
-  if (isAdminEmail(env, email) && u.role !== "admin") {
-    await env.DB.prepare("UPDATE users SET role='admin' WHERE id=?").bind(u.id).run();
-    u.role = "admin";
-  }
+  // No auto-promotion on login: role is fixed at signup (admin only with the
+  // secret code), so a squatted admin-email account can never gain admin here.
   return json(env, req, { token: await newSession(env, u.id), user: publicUser(u) });
 }
 

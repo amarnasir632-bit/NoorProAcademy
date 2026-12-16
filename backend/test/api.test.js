@@ -49,7 +49,8 @@ function makeEnv() {
     },
     async delete(key) { store.delete(key); },
   };
-  return { DB, VIDEOS, ADMIN_EMAILS: "info@alwarithtech.com", _store: store };
+  return { DB, VIDEOS, ADMIN_EMAILS: "info@alwarithtech.com",
+    ADMIN_SIGNUP_CODE: "test-admin-secret-code-123", _store: store, _db: db };
 }
 const req = (path, opts = {}) => new Request("https://api.test" + path, {
   ...opts,
@@ -85,10 +86,20 @@ test("full flow: signup, login, enroll, admin R2 upload, stream", async () => {
     { title: "درس", trackId: "english", sizeBytes: 10, contentType: "video/mp4" }, student), env);
   assert.equal(r.status, 403);
 
-  // admin signup (ADMIN_EMAILS) and chunked upload of 20 bytes in 2 parts
+  // admin email alone is NOT enough: no code / wrong code rejected, no account created
+  for (const adminCode of [undefined, "wrong-code-wrong-code"]) {
+    r = await worker.fetch(post("/api/auth/signup",
+      { firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com", password: "adminpass1", terms: true, adminCode }), env);
+    assert.equal(r.status, 403);
+  }
+  // admin signup (ADMIN_EMAILS + secret code) and chunked upload of 20 bytes in 2 parts
   r = await worker.fetch(post("/api/auth/signup",
-    { firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com", password: "adminpass1", terms: true }), env);
-  const admin = (await r.json()).token;
+    { firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com", password: "adminpass1", terms: true,
+      adminCode: "test-admin-secret-code-123" }), env);
+  assert.equal(r.status, 201);
+  const adminBody = await r.json();
+  assert.equal(adminBody.user.role, "admin");
+  const admin = adminBody.token;
   const data = Buffer.from("0123456789ABCDEFGHIJ");
   r = await worker.fetch(post("/api/admin/videos/init",
     { title: "الدرس الأول", trackId: "english", sizeBytes: data.length, contentType: "video/mp4" }, admin), env);
@@ -126,4 +137,25 @@ test("full flow: signup, login, enroll, admin R2 upload, stream", async () => {
   await worker.fetch(post("/api/auth/logout", {}, student), env);
   r = await worker.fetch(req("/api/auth/me", { headers: { Authorization: "Bearer " + student } }), env);
   assert.equal(r.status, 401);
+});
+
+test("admin signup fails closed without secret; login never auto-promotes", async () => {
+  // secret not configured in Cloudflare yet -> admin email cannot register at all
+  const env = makeEnv();
+  delete env.ADMIN_SIGNUP_CODE;
+  let r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com", password: "adminpass1", terms: true,
+      adminCode: "anything-anything-anything" }), env);
+  assert.equal(r.status, 403);
+
+  // pre-existing student row that somehow holds the admin email stays student on login
+  const env2 = makeEnv();
+  r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "طالب", lastName: "عادي", email: "s@b.com", password: "password1", terms: true }), env2);
+  assert.equal(r.status, 201);
+  env2._db.prepare("UPDATE users SET email='info@alwarithtech.com'").run();
+  r = await worker.fetch(post("/api/auth/login",
+    { email: "info@alwarithtech.com", password: "password1" }), env2);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).user.role, "student");
 });

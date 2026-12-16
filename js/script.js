@@ -159,6 +159,7 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
           lastName: $("lastName").value.trim(),
           email: $("email").value.trim(),
           password: password.value,
+          adminCode: ($("adminCode") ? $("adminCode").value.trim() : "") || undefined,
           terms: true,
         }),
       });

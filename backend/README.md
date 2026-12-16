@@ -5,8 +5,11 @@ Cloudflare Worker (`noor-api`) + D1 (`noor-db`) + R2 (`noor-videos`, خاص).
 ## ما يعمله
 - حسابات حقيقية: تسجيل/دخول/خروج، كلمة المرور PBKDF2، الجلسة رمز مُجزّأ في D1.
 - تسجيل الطالب في المسارات (english / arabic / computer).
-- رفع فيديوهات الدروس إلى R2 على أجزاء (multipart، حتى 2GB) — للإدارة فقط
-  (من يسجّل ببريد في `ADMIN_EMAILS` في `wrangler.toml` يصبح admin).
+- رفع فيديوهات الدروس إلى R2 على أجزاء (multipart، حتى 2GB) — للإدارة فقط.
+  حساب الإدارة = بريد في `ADMIN_EMAILS` **+ رمز الإدارة السري**
+  `ADMIN_SIGNUP_CODE` (سرّ في Cloudflare، 16 حرفاً فأكثر، لا يُكتب في
+  المستودع أبداً). البريد وحده لا يمنح الإدارة، وبدون ضبط السرّ يُرفض
+  تسجيل بريد الإدارة أصلاً (fail-closed) حتى لا يُحجز البريد من غريب.
 - مشاهدة للمسجّلين في المسار فقط، برابط مؤقت (ساعتين) وبث Range.
 - صفحة الرفع: `admin.html` في جذر الموقع. لوحة الطالب: `dashboard.html`.
 
@@ -21,7 +24,12 @@ Cloudflare Worker (`noor-api`) + D1 (`noor-db`) + R2 (`noor-videos`, خاص).
    يطبّق `schema.sql`، وينشر الـWorker.
 3. تأكد أن رابط الـWorker المنشور يطابق `js/config.js`
    (`https://noor-api.<subdomain>.workers.dev`) وعدّله هناك إن اختلف.
-4. سجّل حساب الإدارة من `signup.html` ببريد `ADMIN_EMAILS`، ثم ارفع أول درس من `admin.html`.
+4. اضبط سرّ رمز الإدارة في Cloudflare: Workers & Pages → `noor-api` →
+   Settings → Variables and Secrets → Add → نوع **Secret**، الاسم
+   `ADMIN_SIGNUP_CODE`، والقيمة رمز طويل تختاره الإدارة بنفسها (لا يُرسل
+   في المحادثة ولا يُحفظ في المستودع). أو: `wrangler secret put ADMIN_SIGNUP_CODE`.
+5. سجّل حساب الإدارة من `signup.html` ببريد `ADMIN_EMAILS` مع إدخال
+   نفس الرمز في خانة «رمز الإدارة»، ثم ارفع أول درس من `admin.html`.
 
 ## حدود صريحة
 - استعادة كلمة المرور بالبريد غير مفعّلة (لا خدمة بريد مربوطة)؛
