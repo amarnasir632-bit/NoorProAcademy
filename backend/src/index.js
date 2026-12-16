@@ -227,7 +227,7 @@ async function deleteVideo(env, req, id) {
   if (error) return error;
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(id).first();
   if (!video) return fail(env, req, 404, "الفيديو غير موجود.");
-  await env.VIDEOS.delete(video.r2_key);
+  try { await env.VIDEOS.delete(video.r2_key); } catch {}
   await env.DB.prepare("DELETE FROM videos WHERE id=?").bind(id).run();
   return json(env, req, { ok: true });
 }
