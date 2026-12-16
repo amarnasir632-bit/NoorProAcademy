@@ -314,7 +314,7 @@ export default {
       if (path === "/api/admin/videos/complete" && req.method === "POST") return uploadComplete(env, req);
       if (path === "/api/admin/videos/abort" && req.method === "POST") return uploadAbort(env, req);
       const videoDelete = path.match(/^\/api\/admin\/videos\/([\w-]+)$/);
-      if (videoDelete && req.method === "DELETE") return deleteVideo(env, req, videoDelete[1]);
+      if (videoDelete && (req.method === "DELETE" || req.method === "POST")) return deleteVideo(env, req, videoDelete[1]);
 
       const user = await currentUser(env, req);
       if (!user) return fail(env, req, 401, "سجّل دخولك أولاً.");
