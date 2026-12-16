@@ -204,6 +204,30 @@ footer p{color:#c4e5df;font-size:14px}
 .logout-btn{cursor:pointer;border:0;font-family:inherit}
 .dark .dashboard-hero h1{color:#e8f3f1}
 
+/* مكان كل مسار في لوحة التحكم */
+.card-link{background:none;border:0;cursor:pointer;font:inherit}
+.track-view{max-width:880px;margin:auto}
+.track-back{margin-bottom:20px;cursor:pointer}
+.track-view-head{display:flex;align-items:center;gap:16px;margin-bottom:22px}
+.track-view-head .card-badge{margin:0;width:56px;height:56px;font-size:17px}
+.track-view-head h3{font-size:26px;color:#123d38}
+.track-player{margin-bottom:26px}
+.track-player video{width:100%;border-radius:16px;background:#000;display:block}
+.now-playing{margin-top:10px;font-weight:700;color:var(--deep)}
+.track-lessons-title{font-size:19px;margin-bottom:12px;color:#123d38}
+.track-lessons{display:flex;flex-direction:column;gap:10px}
+.lesson-row{display:flex;align-items:center;gap:14px;width:100%;text-align:start;padding:15px 18px;border-radius:14px;background:#fff;border:1px solid #e5efec;box-shadow:0 4px 14px rgba(15,23,42,.06);cursor:pointer;font:inherit;transition:transform .2s,border-color .2s}
+.lesson-row:hover{transform:translateY(-2px);border-color:var(--main)}
+.lesson-row.active{border-color:var(--main);background:#e8f7f3}
+.lesson-num{flex:0 0 auto;width:36px;height:36px;border-radius:50%;background:#e3f5f0;color:var(--main);display:grid;place-items:center;font-weight:800}
+.lesson-name{flex:1;font-weight:600}
+.lesson-play{color:var(--main);font-size:15px}
+.track-empty{color:var(--muted);text-align:center;padding:26px;background:#fff;border:1px dashed #cfe3de;border-radius:14px}
+.dark .track-view-head h3,.dark .track-lessons-title{color:#e8f3f1}
+.dark .lesson-row,.dark .track-empty{background:#172827;border-color:#294541;color:#e8f3f1}
+.dark .lesson-row.active{background:#21443e}
+.dark .now-playing{color:#8ce0d1}
+
 .divider{display:flex;align-items:center;gap:15px;margin:22px 0;color:#94A3B8;font-size:13px}
 .divider::before,.divider::after{content:'';flex:1;height:1px;background:var(--border)}
 .google-btn{width:100%;background:#fff;border:1px solid var(--border);padding:12px;border-radius:12px;font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;transition:.3s;color:var(--ink)}

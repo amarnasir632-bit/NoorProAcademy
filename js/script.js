@@ -262,19 +262,32 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
     if (adminLink && data.user.role === "admin") adminLink.style.display = "";
 
     const cards = $("trackCards");
-    if (cards) {
+    const view = $("trackView");
+    if (!cards || !view) return;
+
+    const stopPlayer = () => {
+      const player = $("lessonPlayer");
+      if (player) { player.pause(); player.removeAttribute("src"); player.load(); }
+      $("playerBox").hidden = true;
+      $("nowPlaying").textContent = "";
+    };
+
+    /* قائمة المسارات: بطاقة لكل مسار، بدون دروس أو فيديو تحتها */
+    const showTracks = () => {
+      stopPlayer();
+      view.hidden = true;
+      cards.hidden = false;
       cards.innerHTML = data.tracks.map((t) => {
         const enrolled = data.enrolled.includes(t.id);
-        const lessons = data.videos.filter((v) => v.track_id === t.id);
+        const count = data.videos.filter((v) => v.track_id === t.id).length;
         return `<div class="card"><div class="card-badge">${esc(t.badge)}</div>
           <h3>${esc(t.title)}</h3>
+          <p>${enrolled
+            ? (count ? `${count} ${count === 1 ? "درس متاح" : "دروس متاحة"} في هذا المسار.` : "لا توجد دروس مرفوعة بعد في هذا المسار.")
+            : "سجّل في المسار لمشاهدة دروسه."}</p>
           ${enrolled
-            ? (lessons.length
-              ? lessons.map((v) =>
-                  `<p><button type="button" class="card-link lesson-btn" data-video="${esc(v.id)}">▶ ${esc(v.title)}</button></p>`).join("")
-              : "<p>لا توجد دروس مرفوعة بعد في هذا المسار.</p>")
-            : `<p>سجّل في المسار لمشاهدة دروسه.</p>
-               <button type="button" class="card-link enroll-btn" data-track="${esc(t.id)}">سجّل في المسار ←</button>`}
+            ? `<button type="button" class="card-link open-track-btn" data-track="${esc(t.id)}">ادخل المسار ←</button>`
+            : `<button type="button" class="card-link enroll-btn" data-track="${esc(t.id)}">سجّل في المسار ←</button>`}
         </div>`;
       }).join("");
 
@@ -286,21 +299,55 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
             window.location.reload();
           } catch (e) { btn.disabled = false; alert(e.message); }
         }));
+      cards.querySelectorAll(".open-track-btn").forEach((btn) =>
+        btn.addEventListener("click", () => { location.hash = "track-" + btn.dataset.track; }));
+    };
 
-      cards.querySelectorAll(".lesson-btn").forEach((btn) =>
+    /* مكان المسار الواحد: دروسه فقط، والمشغّل داخله */
+    const showTrack = (track) => {
+      stopPlayer();
+      cards.hidden = true;
+      view.hidden = false;
+      const lessons = data.videos.filter((v) => v.track_id === track.id);
+      $("trackBadge").textContent = track.badge;
+      $("trackTitle").textContent = track.title;
+      $("trackMeta").textContent = lessons.length
+        ? `${lessons.length} ${lessons.length === 1 ? "درس" : "دروس"} — اختر درساً للمشاهدة.`
+        : "لا توجد دروس مرفوعة بعد في هذا المسار.";
+      const list = $("trackLessons");
+      list.innerHTML = lessons.length
+        ? lessons.map((v, i) =>
+            `<button type="button" class="lesson-row" data-video="${esc(v.id)}" data-title="${esc(v.title)}">
+               <span class="lesson-num">${i + 1}</span>
+               <span class="lesson-name">${esc(v.title)}</span>
+               <span class="lesson-play" aria-hidden="true">▶</span>
+             </button>`).join("")
+        : `<p class="track-empty">دروس هذا المسار ستظهر هنا فور رفعها.</p>`;
+
+      list.querySelectorAll(".lesson-row").forEach((btn) =>
         btn.addEventListener("click", async () => {
           try {
             const { url } = await api(`/api/videos/${btn.dataset.video}/stream-token`, { method: "POST", body: "{}" });
             const player = $("lessonPlayer");
-            const box = $("playerBox");
-            if (player && box) {
-              player.src = API_BASE + url;
-              box.style.display = "";
-              box.scrollIntoView({ behavior: "smooth" });
-              player.play().catch(() => {});
-            }
+            player.src = API_BASE + url;
+            $("playerBox").hidden = false;
+            $("nowPlaying").textContent = "تشاهد الآن: " + btn.dataset.title;
+            list.querySelectorAll(".lesson-row").forEach((b) => b.classList.toggle("active", b === btn));
+            $("playerBox").scrollIntoView({ behavior: "smooth", block: "center" });
+            player.play().catch(() => {});
           } catch (e) { alert(e.message); }
         }));
-    }
+      view.scrollIntoView({ behavior: "smooth" });
+    };
+
+    const route = () => {
+      const m = location.hash.match(/^#track-([\w-]+)$/);
+      const track = m && data.tracks.find((t) => t.id === m[1]);
+      if (track && data.enrolled.includes(track.id)) showTrack(track);
+      else showTracks();
+    };
+    $("backToTracks").addEventListener("click", () => { location.hash = "tracks"; });
+    window.addEventListener("hashchange", route);
+    route();
   })();
 })();

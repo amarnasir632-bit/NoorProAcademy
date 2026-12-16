@@ -48,8 +48,23 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
       <p class="section-subtitle">ثلاثة مسارات متاحة الآن في الأكاديمية.</p>
     </div>
     <div class="cards" id="trackCards"><p>جارٍ تحميل مساراتك...</p></div>
-    <div id="playerBox" style="display:none;margin-top:24px">
-      <video id="lessonPlayer" controls playsinline style="width:100%;max-width:880px;border-radius:16px;background:#000"></video>
+
+    <!-- مكان خاص بكل مسار: دروسه ومشغّله داخله فقط -->
+    <div id="trackView" class="track-view" hidden>
+      <button type="button" id="backToTracks" class="secondary-btn track-back">→ كل المسارات</button>
+      <div class="track-view-head">
+        <div class="card-badge" id="trackBadge"></div>
+        <div>
+          <h3 id="trackTitle"></h3>
+          <p id="trackMeta" class="section-subtitle"></p>
+        </div>
+      </div>
+      <div id="playerBox" class="track-player" hidden>
+        <video id="lessonPlayer" controls playsinline></video>
+        <p id="nowPlaying" class="now-playing"></p>
+      </div>
+      <h4 class="track-lessons-title">دروس المسار</h4>
+      <div id="trackLessons" class="track-lessons"></div>
     </div>
   </div>
 </section>
