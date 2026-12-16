@@ -74,6 +74,14 @@ footer p{color:#c4e5df;font-size:14px}
 .footer-links{list-style:none;display:flex;justify-content:center;gap:20px;flex-wrap:wrap;margin:14px 0}
 .footer-links a{color:#c4e5df;font-size:14px}
 .footer-links a:hover{color:#fff}
+.contact-links{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:16px}
+.contact-btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:999px;font-weight:700;color:#fff;transition:background-color .2s}
+.contact-btn.whatsapp{background:#1faa59}
+.contact-btn.whatsapp:hover{background:#178a49}
+.contact-btn.facebook{background:#1877f2}
+.contact-btn.facebook:hover{background:#1466d6}
+.contact-btn span{font-weight:600;opacity:.92}
+.contact-note{margin-top:14px}
 
 /* القائمة على الجوال */
 @media(max-width:850px){
