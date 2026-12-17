@@ -381,14 +381,13 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
     else if (s <= 3) { path.setAttribute("d", "M1 3 Q 50 9 99 3"); path.style.stroke = "#f59e0b"; text.style.color = "#f59e0b"; text.textContent = "متوسطة. الطول أهم من التعقيد."; }
     else { path.setAttribute("d", "M1 3 Q 50 3 99 3"); path.style.stroke = "#22c55e"; text.style.color = "#22c55e"; text.textContent = "قوية. الطول يتفوق على التعقيد."; }
   }
-  pw.addEventListener("input", render);
+  pw.addEventListener("input", function () { if (wrap.classList) wrap.classList.remove("pw-fall"); render(); });
   render();
   window.__pwError = function () {
     path.setAttribute("d", "M1 3 Q 50 16 99 3");
     path.style.stroke = "#ef4444";
     text.style.color = "#ef4444";
     text.textContent = "كلمة المرور غير صحيحة.";
-    var form = pw.closest("form");
-    if (form) { form.classList.remove("shake"); void form.offsetWidth; form.classList.add("shake"); }
+    if (wrap.classList) { wrap.classList.remove("pw-fall"); void wrap.offsetWidth; wrap.classList.add("pw-fall"); }
   };
 })();

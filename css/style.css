@@ -288,3 +288,6 @@ footer p{color:#c4e5df;font-size:14px}
 
 @keyframes authShake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-8px); } 40% { transform: translateX(8px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(5px); } }
 .page-auth form.shake { animation: authShake .45s ease; }
+@keyframes pwFall { 0% { transform: rotate(0) translateY(0); } 35% { transform: rotate(-4deg) translateY(6px); } 60% { transform: rotate(2deg) translateY(10px); } 100% { transform: rotate(-3deg) translateY(12px); } }
+.page-auth .password-wrapper.pw-fall { animation: pwFall .7s ease forwards; transform-origin: 90% 0; border-color: #ef4444 !important; }
+.page-auth .password-wrapper.pw-fall input { color: #ef4444; }
