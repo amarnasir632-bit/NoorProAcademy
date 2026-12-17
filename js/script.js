@@ -91,6 +91,7 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
       window.setTimeout(() => { window.location.href = "dashboard.html"; }, 400);
     } catch (err) {
       showStatus("error", err.message);
+      if (window.__pwError) window.__pwError();
       btn.disabled = false;
     }
   });
@@ -168,6 +169,7 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
       window.setTimeout(() => { window.location.href = "dashboard.html"; }, 400);
     } catch (err) {
       showStatus("error", err.message);
+      if (window.__pwError) window.__pwError();
       btn.disabled = false;
     }
   });
@@ -381,4 +383,12 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
   }
   pw.addEventListener("input", render);
   render();
+  window.__pwError = function () {
+    path.setAttribute("d", "M1 3 Q 50 16 99 3");
+    path.style.stroke = "#ef4444";
+    text.style.color = "#ef4444";
+    text.textContent = "كلمة المرور غير صحيحة.";
+    var form = pw.closest("form");
+    if (form) { form.classList.remove("shake"); void form.offsetWidth; form.classList.add("shake"); }
+  };
 })();
