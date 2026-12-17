@@ -351,3 +351,34 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
     route();
   })();
 })();
+
+// Animated password strength line: weak = red sagging curve, strong = green straight line
+(function () {
+  var pw = document.getElementById("password");
+  if (!pw) return;
+  var wrap = pw.closest(".password-wrapper") || pw;
+  var box = document.createElement("div");
+  box.className = "pw-line-wrap";
+  box.innerHTML = '<svg viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true"><path d="M1 3 Q 50 3 99 3"/></svg><div class="pw-line-text" aria-live="polite"></div>';
+  wrap.insertAdjacentElement("afterend", box);
+  var path = box.querySelector("path"), text = box.querySelector(".pw-line-text");
+  function score(v) {
+    var s = 0;
+    if (v.length >= 8) s++;
+    if (v.length >= 12) s++;
+    if (/[a-z]/.test(v) && /[A-Z]/.test(v)) s++;
+    if (/\d/.test(v)) s++;
+    if (/[^A-Za-z0-9]/.test(v)) s++;
+    return s;
+  }
+  function render() {
+    var v = pw.value;
+    if (!v) { path.setAttribute("d", "M1 3 Q 50 3 99 3"); path.style.stroke = "#cbd5e1"; text.textContent = ""; return; }
+    var s = score(v);
+    if (s <= 1) { path.setAttribute("d", "M1 3 Q 50 16 99 3"); path.style.stroke = "#ef4444"; text.style.color = "#ef4444"; text.textContent = "ضعيفة. أضف كلمة أخرى أو رموزاً."; }
+    else if (s <= 3) { path.setAttribute("d", "M1 3 Q 50 9 99 3"); path.style.stroke = "#f59e0b"; text.style.color = "#f59e0b"; text.textContent = "متوسطة. الطول أهم من التعقيد."; }
+    else { path.setAttribute("d", "M1 3 Q 50 3 99 3"); path.style.stroke = "#22c55e"; text.style.color = "#22c55e"; text.textContent = "قوية. الطول يتفوق على التعقيد."; }
+  }
+  pw.addEventListener("input", render);
+  render();
+})();
