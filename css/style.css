@@ -253,3 +253,29 @@ footer p{color:#c4e5df;font-size:14px}
 }
 
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+
+/* Login animation (inspired by modern animated login UIs) */
+@keyframes authFadeUp { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes authGradient { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
+@keyframes authFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-16px); } }
+.page-auth .form-container > * { animation: authFadeUp .7s ease both; }
+.page-auth .form-container > *:nth-child(2) { animation-delay: .08s; }
+.page-auth .form-container > *:nth-child(3) { animation-delay: .16s; }
+.page-auth .form-container > *:nth-child(4) { animation-delay: .24s; }
+.page-auth .form-container > *:nth-child(5) { animation-delay: .32s; }
+.page-auth .input-group input { transition: border-color .25s ease, box-shadow .25s ease, transform .25s ease; }
+.page-auth .input-group input:focus { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(0,0,0,.12); outline: none; }
+.page-auth .auth-btn { position: relative; overflow: hidden; transition: transform .2s ease, box-shadow .2s ease; }
+.page-auth .auth-btn:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(0,0,0,.18); }
+.page-auth .auth-btn::after { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.35) 50%, transparent 70%); transform: translateX(120%); transition: transform .6s ease; }
+.page-auth .auth-btn:hover::after { transform: translateX(-120%); }
+.page-auth .auth-image-side { background-size: 180% 180%; animation: authGradient 12s ease infinite; position: relative; overflow: hidden; }
+.page-auth .auth-image-side::before, .page-auth .auth-image-side::after { content: ""; position: absolute; border-radius: 50%; background: rgba(255,255,255,.14); animation: authFloat 6s ease-in-out infinite; }
+.page-auth .auth-image-side::before { width: 220px; height: 220px; top: -70px; inset-inline-start: -60px; }
+.page-auth .auth-image-side::after { width: 150px; height: 150px; bottom: -40px; inset-inline-end: -30px; animation-delay: 1.5s; }
+.page-auth .feature { animation: authFadeUp .7s ease both; }
+.page-auth .feature:nth-child(2) { animation-delay: .15s; }
+.page-auth .feature:nth-child(3) { animation-delay: .3s; }
+@media (prefers-reduced-motion: reduce) {
+  .page-auth *, .page-auth *::before, .page-auth *::after { animation: none !important; transition: none !important; }
+}
