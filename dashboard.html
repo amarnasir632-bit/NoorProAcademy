@@ -59,12 +59,16 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
           <p id="trackMeta" class="section-subtitle"></p>
         </div>
       </div>
-      <div id="playerBox" class="track-player" hidden>
-        <video id="lessonPlayer" controls playsinline></video>
-        <p id="nowPlaying" class="now-playing"></p>
+      <div class="track-layout">
+        <div id="playerBox" class="track-player" hidden>
+          <video id="lessonPlayer" controls playsinline></video>
+          <p id="nowPlaying" class="now-playing"></p>
+        </div>
+        <aside class="track-playlist">
+          <h4 class="track-lessons-title">قائمة تشغيل دروس المسار</h4>
+          <div id="trackLessons" class="track-lessons"></div>
+        </aside>
       </div>
-      <h4 class="track-lessons-title">دروس المسار</h4>
-      <div id="trackLessons" class="track-lessons"></div>
     </div>
   </div>
 </section>
