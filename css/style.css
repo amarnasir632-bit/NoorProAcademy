@@ -291,3 +291,17 @@ footer p{color:#c4e5df;font-size:14px}
 @keyframes pwFall { 0% { transform: rotate(0) translateY(0); } 35% { transform: rotate(-4deg) translateY(6px); } 60% { transform: rotate(2deg) translateY(10px); } 100% { transform: rotate(-3deg) translateY(12px); } }
 .page-auth .password-wrapper.pw-fall { animation: pwFall .7s ease forwards; transform-origin: 90% 0; border-color: #ef4444 !important; }
 .page-auth .password-wrapper.pw-fall input { color: #ef4444; }
+
+/* قائمة تشغيل المسار بأسلوب كورسيرا/إدراك */
+.track-view{max-width:1180px}
+.track-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:22px;align-items:start}
+.track-playlist{background:#fff;border:1px solid #e5efec;border-radius:16px;padding:16px;max-height:72vh;overflow:auto}
+.track-lessons{display:flex;flex-direction:column;gap:8px}
+@media(max-width:860px){.track-layout{grid-template-columns:1fr}.track-playlist{max-height:none}}
+.dark .track-playlist{background:#172827;border-color:#294541}
+
+/* مشغل شبيه يوتيوب */
+.track-player{background:#0f0f0f;border-radius:16px;padding:0;overflow:hidden}
+.track-player video{aspect-ratio:16/9;background:#000}
+.now-playing{color:#fff;font-weight:700;padding:12px 16px;margin:0}
+.lesson-row .lesson-play{margin-inline-start:auto;color:var(--main);font-size:13px}
