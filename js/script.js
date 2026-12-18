@@ -25,11 +25,37 @@ function setupPasswordToggle() {
   });
 }
 
+/* دخول الإدارة عبر Google/Firebase: يعمل فقط بعد وضع إعدادات Firebase في
+   js/config.js وضبط FIREBASE_PROJECT_ID في الخادم. الخادم يقبل بريد
+   الإدارة الموثّق فقط؛ الطلاب يسجّلون بالبريد وينتظرون موافقة الإدارة. */
 function setupGoogleButton() {
   const btn = $("googleBtn");
   if (!btn) return;
-  btn.addEventListener("click", () => {
-    showStatus("info", "الدخول عبر Google غير متاح بعد.");
+  btn.addEventListener("click", async () => {
+    const cfg = window.NOOR_FIREBASE_CONFIG;
+    if (!cfg || !cfg.apiKey || !cfg.projectId) {
+      showStatus("info", "دخول الإدارة عبر Google غير مفعّل بعد (ينقص إعداد Firebase). سجّل بالبريد وكلمة المرور.");
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const [{ initializeApp }, { getAuth, GoogleAuthProvider, signInWithPopup }] = await Promise.all([
+        import("https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js"),
+        import("https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js"),
+      ]);
+      const auth = getAuth(initializeApp(cfg));
+      const cred = await signInWithPopup(auth, new GoogleAuthProvider());
+      const idToken = await cred.user.getIdToken();
+      const data = await api("/api/auth/google-admin", {
+        method: "POST", body: JSON.stringify({ idToken }),
+      });
+      saveSession(data.token);
+      showStatus("success", "تم دخول الإدارة عبر Google، جاري تحويلك...");
+      window.setTimeout(() => { window.location.href = "dashboard.html"; }, 400);
+    } catch (err) {
+      showStatus("error", err && err.message ? err.message : "تعذر الدخول عبر Google.");
+      btn.disabled = false;
+    }
   });
 }
 
@@ -164,6 +190,12 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
           terms: true,
         }),
       });
+      if (data.pending) {
+        showStatus("success", data.message ||
+          "تم استلام طلبك. حسابك بانتظار موافقة إدارة الأكاديمية قبل الدخول ومشاهدة الدروس.");
+        btn.textContent = "بانتظار موافقة الإدارة";
+        return;
+      }
       saveSession(data.token);
       showStatus("success", "تم إنشاء الحساب، جاري تحويلك إلى لوحة التحكم...");
       window.setTimeout(() => { window.location.href = "dashboard.html"; }, 400);
@@ -254,6 +286,24 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
     try {
       data = await api("/api/me/dashboard");
     } catch (e) {
+      // حساب معلّق/مرفوض: أظهر الحالة بدل طرده لصفحة الدخول بصمت
+      try {
+        const me = await api("/api/auth/me");
+        if (me.user && me.user.status && me.user.status !== "approved") {
+          const nameEl0 = $("userName");
+          if (nameEl0) nameEl0.textContent = me.user.name || me.user.email;
+          const box = $("pendingBox");
+          if (box) {
+            box.hidden = false;
+            box.querySelector("p").textContent = me.user.status === "rejected"
+              ? "لم تتم الموافقة على حسابك. تواصل مع إدارة الأكاديمية."
+              : "حسابك بانتظار موافقة إدارة الأكاديمية. لن تظهر الدروس ولن تتمكن من المشاهدة قبل الموافقة.";
+          }
+          const cards0 = $("trackCards");
+          if (cards0) cards0.innerHTML = "";
+          return;
+        }
+      } catch (e2) {}
       clearSession();
       window.location.href = "login.html";
       return;
@@ -272,6 +322,7 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
       if (player) { player.pause(); player.removeAttribute("src"); player.load(); }
       $("playerBox").hidden = true;
       $("nowPlaying").textContent = "";
+      if (player) { player.removeAttribute("title"); player.removeAttribute("aria-label"); }
     };
 
     /* قائمة المسارات: بطاقة لكل مسار، بدون دروس أو فيديو تحتها */
@@ -329,11 +380,14 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
       list.querySelectorAll(".lesson-row").forEach((btn) =>
         btn.addEventListener("click", async () => {
           try {
-            const { url } = await api(`/api/videos/${btn.dataset.video}/stream-token`, { method: "POST", body: "{}" });
+            const { url, title } = await api(`/api/videos/${btn.dataset.video}/stream-token`, { method: "POST", body: "{}" });
             const player = $("lessonPlayer");
+            const lessonTitle = title || btn.dataset.title;
             player.src = API_BASE + url;
+            player.title = lessonTitle;
+            player.setAttribute("aria-label", lessonTitle);
             $("playerBox").hidden = false;
-            $("nowPlaying").textContent = "تشاهد الآن: " + btn.dataset.title;
+            $("nowPlaying").textContent = lessonTitle;
             list.querySelectorAll(".lesson-row").forEach((b) => b.classList.toggle("active", b === btn));
             $("playerBox").scrollIntoView({ behavior: "smooth", block: "center" });
             player.play().catch(() => {});

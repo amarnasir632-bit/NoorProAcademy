@@ -61,12 +61,37 @@ async function body(req) {
 }
 const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e || "");
 
+// Existing D1 databases predate approval/Google linking. Add columns lazily
+// (schema.sql covers fresh databases); existing users default to approved so
+// nobody already using the academy is locked out by this change.
+const schemaReadyByDb = new WeakMap();
+function ensureSchema(env) {
+  let schemaReady = schemaReadyByDb.get(env.DB);
+  if (!schemaReady) {
+    schemaReady = (async () => {
+      for (const ddl of [
+        "ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'approved'",
+        "ALTER TABLE users ADD COLUMN status_updated_at INTEGER",
+        "ALTER TABLE users ADD COLUMN status_updated_by TEXT",
+        "ALTER TABLE users ADD COLUMN google_sub TEXT",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL",
+        "CREATE INDEX IF NOT EXISTS idx_users_status_created ON users(status, created_at)",
+      ]) {
+        try { await env.DB.prepare(ddl).run(); }
+        catch (e) { if (!/duplicate column|already exists/i.test(String(e && e.message || e))) throw e; }
+      }
+    })().catch((e) => { schemaReadyByDb.delete(env.DB); throw e; });
+    schemaReadyByDb.set(env.DB, schemaReady);
+  }
+  return schemaReady;
+}
+
 async function currentUser(env, req) {
   const auth = req.headers.get("Authorization") || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!token) return null;
   const row = await env.DB.prepare(
-    `SELECT u.id,u.first_name,u.last_name,u.email,u.role FROM sessions s
+    `SELECT u.id,u.first_name,u.last_name,u.email,u.role,u.status FROM sessions s
      JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`)
     .bind(await sha256(token), now()).first();
   return row || null;
@@ -74,6 +99,7 @@ async function currentUser(env, req) {
 const publicUser = (u) => ({
   id: u.id, name: `${u.first_name} ${u.last_name}`.trim(),
   firstName: u.first_name, lastName: u.last_name, email: u.email, role: u.role,
+  status: u.status || "approved",
 });
 async function newSession(env, userId) {
   const token = hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
@@ -112,10 +138,16 @@ async function signup(env, req) {
   const { hash, salt } = await hashPassword(password);
   const id = uid();
   const role = adminEmail ? "admin" : "student";
+  const status = role === "admin" ? "approved" : "pending";
   await env.DB.prepare(
-    "INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,created_at) VALUES(?,?,?,?,?,?,?,?)")
-    .bind(id, firstName, lastName, email, hash, salt, role, now()).run();
-  const user = { id, first_name: firstName, last_name: lastName, email, role };
+    "INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+    .bind(id, firstName, lastName, email, hash, salt, role, status, now()).run();
+  const user = { id, first_name: firstName, last_name: lastName, email, role, status };
+  if (status === "pending")
+    return json(env, req, {
+      pending: true, user: publicUser(user),
+      message: "تم استلام طلبك. حسابك بانتظار موافقة إدارة الأكاديمية، ولن تتمكن من الدخول أو مشاهدة الدروس قبل الموافقة.",
+    }, 201);
   return json(env, req, { token: await newSession(env, id), user: publicUser(user) }, 201);
 }
 
@@ -130,6 +162,13 @@ async function login(env, req) {
     return fail(env, req, 401, "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
   // No auto-promotion on login: role is fixed at signup (admin only with the
   // secret code), so a squatted admin-email account can never gain admin here.
+  if ((u.status || "approved") !== "approved")
+    return json(env, req, {
+      error: u.status === "rejected"
+        ? "لم تتم الموافقة على حسابك. تواصل مع إدارة الأكاديمية."
+        : "حسابك بانتظار موافقة إدارة الأكاديمية. لن تتمكن من الدخول أو مشاهدة الدروس قبل الموافقة.",
+      accountStatus: u.status || "pending",
+    }, 403);
   return json(env, req, { token: await newSession(env, u.id), user: publicUser(u) });
 }
 
@@ -141,8 +180,8 @@ async function dashboard(env, req, user) {
   if (enrolled.length || user.role === "admin") {
     const marks = enrolled.map(() => "?").join(",");
     const q = user.role === "admin"
-      ? "SELECT id,track_id,title,size_bytes,created_at FROM videos ORDER BY created_at DESC"
-      : `SELECT id,track_id,title,size_bytes,created_at FROM videos WHERE track_id IN (${marks}) ORDER BY created_at DESC`;
+      ? "SELECT id,track_id,title,size_bytes,created_at FROM videos WHERE status='ready' ORDER BY created_at ASC"
+      : `SELECT id,track_id,title,size_bytes,created_at FROM videos WHERE status='ready' AND track_id IN (${marks}) ORDER BY created_at ASC`;
     const stmt = env.DB.prepare(q);
     videos = (await (enrolled.length && user.role !== "admin" ? stmt.bind(...enrolled) : stmt).all()).results;
   }
@@ -153,7 +192,8 @@ async function dashboard(env, req, user) {
 async function requireAdmin(env, req) {
   const user = await currentUser(env, req);
   if (!user) return { error: fail(env, req, 401, "سجّل دخولك أولاً.") };
-  if (user.role !== "admin") return { error: fail(env, req, 403, "رفع الفيديوهات للإدارة فقط.") };
+  if (user.role !== "admin" || (user.status || "approved") !== "approved")
+    return { error: fail(env, req, 403, "هذا الإجراء للإدارة فقط.") };
   return { user };
 }
 
@@ -227,13 +267,14 @@ async function deleteVideo(env, req, id) {
   if (error) return error;
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(id).first();
   if (!video) return fail(env, req, 404, "الفيديو غير موجود.");
-  try { await env.VIDEOS.delete(video.r2_key); } catch {}
+  await env.VIDEOS.delete(video.r2_key);
   await env.DB.prepare("DELETE FROM videos WHERE id=?").bind(id).run();
   return json(env, req, { ok: true });
 }
 
 // ---- Streaming (enrolled students / admin) ----
 async function canWatch(env, user, video) {
+  if ((user.status || "approved") !== "approved") return false;
   if (user.role === "admin") return true;
   const row = await env.DB.prepare("SELECT 1 AS ok FROM enrollments WHERE user_id=? AND track_id=?")
     .bind(user.id, video.track_id).first();
@@ -250,7 +291,7 @@ async function streamToken(env, req, id) {
   const token = hex(crypto.getRandomValues(new Uint8Array(24)).buffer);
   await env.DB.prepare("INSERT INTO stream_tokens(token_hash,video_id,user_id,expires_at) VALUES(?,?,?,?)")
     .bind(await sha256(token), id, user.id, now() + STREAM_TOKEN_HOURS * 3600).run();
-  return json(env, req, { url: `/api/videos/${id}/stream?t=${token}` });
+  return json(env, req, { url: `/api/videos/${id}/stream?t=${token}`, title: video.title });
 }
 
 export function parseRange(header, size) {
@@ -266,9 +307,10 @@ export function parseRange(header, size) {
 async function stream(env, req, url, id) {
   const t = url.searchParams.get("t") || "";
   const row = t && await env.DB.prepare(
-    "SELECT video_id FROM stream_tokens WHERE token_hash=? AND expires_at>?")
+    `SELECT st.video_id FROM stream_tokens st JOIN users u ON u.id=st.user_id
+     WHERE st.token_hash=? AND st.expires_at>? AND COALESCE(u.status,'approved')='approved'`)
     .bind(await sha256(t), now()).first();
-  if (!row || row.video_id !== id) return fail(env, req, 401, "رابط المشاهدة منتهي. حدّث الصفحة.");
+  if (!row || row.video_id !== id) return fail(env, req, 401, "رابط المشاهدة منتهي أو الحساب غير معتمد. حدّث الصفحة.");
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=? AND status='ready'").bind(id).first();
   if (!video) return fail(env, req, 404, "الفيديو غير موجود.");
   const range = parseRange(req.headers.get("Range"), video.size_bytes);
@@ -291,16 +333,117 @@ async function stream(env, req, url, id) {
   return new Response(obj.body, { status: 200, headers });
 }
 
+
+// ---- Student approval (admin) ----
+async function listStudents(env, req, url) {
+  const { error } = await requireAdmin(env, req);
+  if (error) return error;
+  const status = ["pending", "approved", "rejected"].includes(url.searchParams.get("status"))
+    ? url.searchParams.get("status") : "pending";
+  const rows = (await env.DB.prepare(
+    `SELECT id,first_name,last_name,email,role,status,created_at FROM users
+     WHERE role='student' AND COALESCE(status,'approved')=? ORDER BY created_at ASC`)
+    .bind(status).all()).results;
+  return json(env, req, { students: rows.map((u) => ({ ...publicUser(u), createdAt: u.created_at })) });
+}
+
+async function setStudentStatus(env, req, id, status) {
+  const { user: admin, error } = await requireAdmin(env, req);
+  if (error) return error;
+  const target = await env.DB.prepare("SELECT * FROM users WHERE id=? AND role='student'").bind(id).first();
+  if (!target) return fail(env, req, 404, "الطالب غير موجود.");
+  await env.DB.prepare(
+    "UPDATE users SET status=?,status_updated_at=?,status_updated_by=? WHERE id=?")
+    .bind(status, now(), admin.id, id).run();
+  return json(env, req, {
+    ok: true,
+    user: publicUser({ ...target, status }),
+    message: status === "approved" ? "تمت الموافقة على الطالب." : "تم رفض طلب الطالب.",
+  });
+}
+
+// ---- Admin sign-in with Google via Firebase Auth ----
+// Prepared and fail-closed: needs FIREBASE_PROJECT_ID (Worker var) plus the
+// Firebase web config in js/config.js. Until both exist this returns 501 and
+// the existing email/password admin login keeps working untouched. Only a
+// verified Google email listed in ADMIN_EMAILS can become/link the admin.
+const FIREBASE_JWKS = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+const b64urlJson = (part) => JSON.parse(new TextDecoder().decode(
+  Uint8Array.from(atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=")),
+    (c) => c.charCodeAt(0))));
+
+export async function verifyFirebaseIdToken(env, idToken) {
+  const projectId = String(env.FIREBASE_PROJECT_ID || "").trim();
+  if (!projectId) return { error: "not_configured" };
+  const parts = String(idToken || "").split(".");
+  if (parts.length !== 3) return { error: "invalid" };
+  let header, claims;
+  try { header = b64urlJson(parts[0]); claims = b64urlJson(parts[1]); }
+  catch { return { error: "invalid" }; }
+  if (header.alg !== "RS256" || !header.kid) return { error: "invalid" };
+  const jwks = await (await fetch(FIREBASE_JWKS)).json().catch(() => null);
+  const jwk = jwks && Array.isArray(jwks.keys) && jwks.keys.find((k) => k.kid === header.kid);
+  if (!jwk) return { error: "invalid" };
+  const key = await crypto.subtle.importKey("jwk", jwk,
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const signature = Uint8Array.from(
+    atob(parts[2].replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(parts[2].length / 4) * 4, "=")),
+    (c) => c.charCodeAt(0));
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, signature,
+    enc.encode(parts[0] + "." + parts[1]));
+  const t = now();
+  if (!ok || claims.iss !== `https://securetoken.google.com/${projectId}` ||
+      claims.aud !== projectId || !claims.sub || claims.exp <= t || claims.iat > t + 300)
+    return { error: "invalid" };
+  return { claims };
+}
+
+async function googleAdminLogin(env, req) {
+  const b = await body(req);
+  const { claims, error } = await verifyFirebaseIdToken(env, b.idToken);
+  if (error === "not_configured")
+    return fail(env, req, 501, "دخول الإدارة عبر Google غير مفعّل بعد: ينقص إعداد مشروع Firebase. الدخول بالبريد وكلمة المرور يعمل كالمعتاد.");
+  if (error || !claims) return fail(env, req, 401, "تعذر التحقق من حساب Google.");
+  const email = String(claims.email || "").trim().toLowerCase();
+  if (!email || claims.email_verified !== true)
+    return fail(env, req, 403, "حساب Google يجب أن يكون بريده موثقاً.");
+  if (!isAdminEmail(env, email))
+    return fail(env, req, 403, "دخول Google هنا للإدارة فقط، وهذا البريد ليس بريد الإدارة.");
+  let user = await env.DB.prepare("SELECT * FROM users WHERE google_sub=?").bind(claims.sub).first();
+  if (!user) user = await env.DB.prepare("SELECT * FROM users WHERE email=?").bind(email).first();
+  if (user && user.role !== "admin")
+    return fail(env, req, 409, "يوجد حساب طالب بهذا البريد. لا يُربط بـGoogle كإدارة تلقائياً؛ راجع الإدارة.");
+  if (user && user.google_sub && user.google_sub !== claims.sub)
+    return fail(env, req, 409, "حساب الإدارة مربوط بحساب Google آخر.");
+  if (!user) {
+    const name = String(claims.name || "إدارة نور").trim().split(/\s+/);
+    const { hash, salt } = await hashPassword(hex(crypto.getRandomValues(new Uint8Array(32)).buffer));
+    const id = uid();
+    await env.DB.prepare(
+      `INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,status,google_sub,created_at)
+       VALUES(?,?,?,?,?,?, 'admin','approved',?,?)`)
+      .bind(id, name[0] || "إدارة", name.slice(1).join(" ") || "نور", email, hash, salt, claims.sub, now()).run();
+    user = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(id).first();
+  } else if (!user.google_sub) {
+    await env.DB.prepare("UPDATE users SET google_sub=?,status='approved' WHERE id=?")
+      .bind(claims.sub, user.id).run();
+    user = { ...user, google_sub: claims.sub, status: "approved" };
+  }
+  return json(env, req, { token: await newSession(env, user.id), user: publicUser(user) });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/$/, "") || "/";
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(env, req) });
     try {
+      await ensureSchema(env);
       if (path === "/api/health") return json(env, req, { ok: true, service: "noor-api" });
       if (path === "/api/tracks" && req.method === "GET") return json(env, req, { tracks: TRACKS });
       if (path === "/api/auth/signup" && req.method === "POST") return signup(env, req);
       if (path === "/api/auth/login" && req.method === "POST") return login(env, req);
+      if (path === "/api/auth/google-admin" && req.method === "POST") return googleAdminLogin(env, req);
       if (path === "/api/auth/forgot" && req.method === "POST")
         return fail(env, req, 501, "استعادة كلمة المرور بالبريد غير مفعّلة بعد. تواصل مع إدارة الأكاديمية.");
 
@@ -309,12 +452,16 @@ export default {
       const videoToken = path.match(/^\/api\/videos\/([\w-]+)\/stream-token$/);
       if (videoToken && req.method === "POST") return streamToken(env, req, videoToken[1]);
 
+      if (path === "/api/admin/students" && req.method === "GET") return listStudents(env, req, url);
+      const studentAction = path.match(/^\/api\/admin\/students\/([\w-]+)\/(approve|reject)$/);
+      if (studentAction && req.method === "POST")
+        return setStudentStatus(env, req, studentAction[1], studentAction[2] === "approve" ? "approved" : "rejected");
       if (path === "/api/admin/videos/init" && req.method === "POST") return uploadInit(env, req);
       if (path === "/api/admin/videos/part" && req.method === "PUT") return uploadPart(env, req, url);
       if (path === "/api/admin/videos/complete" && req.method === "POST") return uploadComplete(env, req);
       if (path === "/api/admin/videos/abort" && req.method === "POST") return uploadAbort(env, req);
       const videoDelete = path.match(/^\/api\/admin\/videos\/([\w-]+)$/);
-      if (videoDelete && (req.method === "DELETE" || req.method === "POST")) return deleteVideo(env, req, videoDelete[1]);
+      if (videoDelete && req.method === "DELETE") return deleteVideo(env, req, videoDelete[1]);
 
       const user = await currentUser(env, req);
       if (!user) return fail(env, req, 401, "سجّل دخولك أولاً.");
@@ -324,6 +471,13 @@ export default {
         await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha256(token)).run();
         return json(env, req, { ok: true });
       }
+      if ((user.status || "approved") !== "approved")
+        return json(env, req, {
+          error: user.status === "rejected"
+            ? "لم تتم الموافقة على حسابك. تواصل مع إدارة الأكاديمية."
+            : "حسابك بانتظار موافقة إدارة الأكاديمية.",
+          accountStatus: user.status || "pending",
+        }, 403);
       if (path === "/api/me/dashboard" && req.method === "GET") return dashboard(env, req, user);
       if (path === "/api/enrollments" && req.method === "POST") {
         const b = await body(req);

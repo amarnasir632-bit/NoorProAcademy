@@ -27,7 +27,7 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
     </ul>
     <div class="nav-buttons">
       <button id="theme-toggle" class="theme-btn" type="button" aria-label="تفعيل الوضع الليلي">🌙</button>
-      <a id="adminLink" class="login-nav-btn" href="admin.html" style="display:none">رفع الدروس</a>
+      <a id="adminLink" class="login-nav-btn" href="admin.html" style="display:none">الإدارة</a>
       <button id="logoutBtn" class="login-nav-btn logout-btn" type="button">تسجيل الخروج</button>
     </div>
     <button class="menu-btn" type="button" aria-label="فتح القائمة" aria-expanded="false" aria-controls="nav-links">☰</button>
@@ -47,6 +47,10 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
       <h2 class="section-title">مساراتك التعليمية</h2>
       <p class="section-subtitle">ثلاثة مسارات متاحة الآن في الأكاديمية.</p>
     </div>
+    <div id="pendingBox" class="pending-box" hidden>
+      <h3>حسابك قيد المراجعة</h3>
+      <p>حسابك بانتظار موافقة إدارة الأكاديمية.</p>
+    </div>
     <div class="cards" id="trackCards"><p>جارٍ تحميل مساراتك...</p></div>
 
     <!-- مكان خاص بكل مسار: دروسه ومشغّله داخله فقط -->
@@ -61,8 +65,8 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
       </div>
       <div class="track-layout">
         <div id="playerBox" class="track-player" hidden>
-          <video id="lessonPlayer" controls playsinline></video>
-          <p id="nowPlaying" class="now-playing"></p>
+          <h4 id="nowPlaying" class="now-playing"></h4>
+          <video id="lessonPlayer" controls playsinline preload="metadata"></video>
         </div>
         <aside class="track-playlist">
           <h4 class="track-lessons-title">قائمة تشغيل دروس المسار</h4>

@@ -1,3 +1,10 @@
 /* عنوان خادم Noor Pro Academy (Cloudflare Worker).
    غيّره هنا فقط إذا تغيّر رابط النشر. */
 window.NOOR_API_BASE = "https://noor-api.amarnasir632.workers.dev";
+
+/* دخول الإدارة عبر Google (Firebase Auth): املأ هذا الكائن بإعدادات تطبيق
+   الويب من Firebase Console ثم اضبط FIREBASE_PROJECT_ID في Worker.
+   بدونه يبقى زر Google معطّلاً برسالة واضحة والدخول العادي يعمل.
+   window.NOOR_FIREBASE_CONFIG = { apiKey:"...", authDomain:"<project>.firebaseapp.com",
+     projectId:"<project>", appId:"..." }; */
+window.NOOR_FIREBASE_CONFIG = null;

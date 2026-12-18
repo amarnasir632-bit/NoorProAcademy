@@ -57,7 +57,7 @@ header{background:#fff;box-shadow:0 3px 18px #0b5c5010;position:sticky;top:0;z-i
 .card{background:#fff;border:1px solid #e5efec;border-radius:18px;padding:28px;box-shadow:0 8px 24px rgba(15,23,42,.08);transition:transform .25s ease,box-shadow .25s ease,background-color .25s ease}
 .card:hover{transform:translateY(-5px);box-shadow:0 14px 32px rgba(15,23,42,.14)}
 .card-media{position:relative;margin:-28px -28px 20px;border-radius:18px 18px 0 0;overflow:hidden;background:#0b6f63}
-.card-video{display:block;width:100%;height:auto;aspect-ratio:720/404;object-fit:cover}
+.card-video{display:block;width:100%;height:auto;aspect-ratio:720/404;object-fit:contain;background:#000}
 .card-media .card-badge{position:absolute;inset-block-start:12px;inset-inline-start:12px;width:40px;height:40px;border-radius:12px;background:#fff;font-size:14px;margin:0;box-shadow:0 4px 12px rgba(0,0,0,.18)}
 .card-badge{width:48px;height:48px;border-radius:14px;background:#e3f5f0;color:var(--main);display:grid;place-items:center;font-weight:800;margin-bottom:18px}
 .card h3{font-size:21px;margin-bottom:8px}
@@ -302,6 +302,26 @@ footer p{color:#c4e5df;font-size:14px}
 
 /* مشغل شبيه يوتيوب */
 .track-player{background:#0f0f0f;border-radius:16px;padding:0;overflow:hidden}
-.track-player video{aspect-ratio:16/9;background:#000}
-.now-playing{color:#fff;font-weight:700;padding:12px 16px;margin:0}
+/* الفيديو كاملاً دون قص أو تمديد: الإطار كله ظاهر مهما كانت أبعاده */
+.track-player video{width:100%;height:auto;max-height:80vh;object-fit:contain;background:#000}
+.now-playing{color:#fff;font-weight:800;font-size:18px;line-height:1.6;padding:14px 16px;margin:0;white-space:normal;overflow-wrap:anywhere}
+.lesson-name{white-space:normal;overflow-wrap:anywhere}
+.pending-box{max-width:640px;margin:0 auto 26px;background:#fff7e6;border:1px solid #f2d492;border-radius:16px;padding:24px;text-align:center}
+.pending-box h3{color:#8a5a00;margin-bottom:8px}
+.pending-box p{color:#6b5636}
+.dark .pending-box{background:#2a2417;border-color:#5c4a22}
+.dark .pending-box h3{color:#f2d492}
+.dark .pending-box p{color:#d8c9a3}
+/* إدارة: طلبات الطلاب المعلقة */
+.admin-container{max-width:680px}
+.admin-section{margin-bottom:34px}
+.admin-section h2,.admin-upload-title{font-size:22px;margin-bottom:8px}
+.student-row{display:flex;align-items:center;justify-content:space-between;gap:14px;background:#fff;border:1px solid #e5efec;border-radius:14px;padding:14px 16px;margin-bottom:10px;flex-wrap:wrap}
+.student-info{display:flex;flex-direction:column;gap:2px;min-width:0}
+.student-info strong{overflow-wrap:anywhere}
+.student-info span{color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+.student-info small{color:var(--muted);font-size:12px}
+.student-actions{display:flex;gap:8px}
+.student-actions .primary-btn,.student-actions .secondary-btn{padding:9px 18px}
+.student-actions button:disabled{opacity:.6;cursor:wait}
 .lesson-row .lesson-play{margin-inline-start:auto;color:var(--main);font-size:13px}

@@ -6,6 +6,10 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   password_salt TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'student',
+  status TEXT NOT NULL DEFAULT 'approved',
+  status_updated_at INTEGER,
+  status_updated_by TEXT,
+  google_sub TEXT,
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
@@ -37,3 +41,6 @@ CREATE TABLE IF NOT EXISTS stream_tokens (
   user_id TEXT NOT NULL REFERENCES users(id),
   expires_at INTEGER NOT NULL
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_users_status_created ON users(status, created_at);

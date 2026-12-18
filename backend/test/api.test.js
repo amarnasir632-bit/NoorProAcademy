@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
+import { generateKeyPairSync, createSign } from "node:crypto";
 import worker, { parseRange } from "../src/index.js";
 
 function makeEnv() {
@@ -68,23 +69,25 @@ test("range parsing", () => {
   assert.equal(parseRange("", 10), null);
 });
 
-test("full flow: signup, login, enroll, admin R2 upload, stream", async () => {
+test("full flow: pending signup, admin approval, enroll, admin R2 upload, stream", async () => {
   const env = makeEnv();
   // student signup + duplicate + wrong login
   let r = await worker.fetch(post("/api/auth/signup",
     { firstName: "أحمد", lastName: "محمد", email: "a@b.com", password: "password1", terms: true }), env);
   assert.equal(r.status, 201);
-  const student = (await r.json()).token;
+  const pendingBody = await r.json();
+  assert.equal(pendingBody.pending, true);
+  assert.equal(pendingBody.user.status, "pending");
+  assert.equal(pendingBody.token, undefined);
+  // pending student cannot log in before approval
+  r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "password1" }), env);
+  assert.equal(r.status, 403);
+  assert.equal((await r.json()).accountStatus, "pending");
   r = await worker.fetch(post("/api/auth/signup",
     { firstName: "أحمد", lastName: "محمد", email: "a@b.com", password: "password1", terms: true }), env);
   assert.equal(r.status, 409);
   r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "wrong-pass" }), env);
   assert.equal(r.status, 401);
-
-  // student cannot upload
-  r = await worker.fetch(post("/api/admin/videos/init",
-    { title: "درس", trackId: "english", sizeBytes: 10, contentType: "video/mp4" }, student), env);
-  assert.equal(r.status, 403);
 
   // admin email alone is NOT enough: no code / wrong code rejected, no account created
   for (const adminCode of [undefined, "wrong-code-wrong-code"]) {
@@ -100,6 +103,25 @@ test("full flow: signup, login, enroll, admin R2 upload, stream", async () => {
   const adminBody = await r.json();
   assert.equal(adminBody.user.role, "admin");
   const admin = adminBody.token;
+  // admin sees the pending student and approves; only then can he log in
+  r = await worker.fetch(req("/api/admin/students?status=pending",
+    { headers: { Authorization: "Bearer " + admin } }), env);
+  assert.equal(r.status, 200);
+  const pending = (await r.json()).students;
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].email, "a@b.com");
+  r = await worker.fetch(post(`/api/admin/students/${pending[0].id}/approve`, {}, admin), env);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).user.status, "approved");
+  r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "password1" }), env);
+  assert.equal(r.status, 200);
+  const student = (await r.json()).token;
+  // approved student still cannot upload or list students
+  r = await worker.fetch(post("/api/admin/videos/init",
+    { title: "درس", trackId: "english", sizeBytes: 10, contentType: "video/mp4" }, student), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(req("/api/admin/students", { headers: { Authorization: "Bearer " + student } }), env);
+  assert.equal(r.status, 403);
   const data = Buffer.from("0123456789ABCDEFGHIJ");
   r = await worker.fetch(post("/api/admin/videos/init",
     { title: "الدرس الأول", trackId: "english", sizeBytes: data.length, contentType: "video/mp4" }, admin), env);
@@ -133,6 +155,16 @@ test("full flow: signup, login, enroll, admin R2 upload, stream", async () => {
   assert.equal(r.status, 206);
   assert.equal(r.headers.get("Content-Range"), "bytes 5-9/20");
   assert.equal(await r.text(), "56789");
+  // rejecting afterwards blocks the existing session and new stream tokens
+  r = await worker.fetch(post(`/api/admin/students/${pending[0].id}/reject`, {}, admin), env);
+  assert.equal(r.status, 200);
+  r = await worker.fetch(req("/api/me/dashboard", { headers: { Authorization: "Bearer " + student } }), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(post(`/api/videos/${videoId}/stream-token`, {}, student), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "password1" }), env);
+  assert.equal(r.status, 403);
+  assert.equal((await r.json()).accountStatus, "rejected");
   // logout kills session
   await worker.fetch(post("/api/auth/logout", {}, student), env);
   r = await worker.fetch(req("/api/auth/me", { headers: { Authorization: "Bearer " + student } }), env);
@@ -153,9 +185,51 @@ test("admin signup fails closed without secret; login never auto-promotes", asyn
   r = await worker.fetch(post("/api/auth/signup",
     { firstName: "طالب", lastName: "عادي", email: "s@b.com", password: "password1", terms: true }), env2);
   assert.equal(r.status, 201);
-  env2._db.prepare("UPDATE users SET email='info@alwarithtech.com'").run();
+  env2._db.prepare("UPDATE users SET email='info@alwarithtech.com', status='approved'").run();
   r = await worker.fetch(post("/api/auth/login",
     { email: "info@alwarithtech.com", password: "password1" }), env2);
   assert.equal(r.status, 200);
   assert.equal((await r.json()).user.role, "student");
+});
+
+test("google admin login: fail-closed unconfigured; verified admin email links via Firebase token", async () => {
+  const env = makeEnv();
+  let r = await worker.fetch(post("/api/auth/google-admin", { idToken: "x.y.z" }), env);
+  assert.equal(r.status, 501); // no FIREBASE_PROJECT_ID yet; password login untouched
+
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const jwk = publicKey.export({ format: "jwk" });
+  jwk.kid = "test-kid"; jwk.alg = "RS256"; jwk.use = "sig";
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }),
+    { headers: { "Content-Type": "application/json" } });
+  const sign = (claims) => {
+    const head = Buffer.from(JSON.stringify({ alg: "RS256", kid: "test-kid" })).toString("base64url");
+    const body = Buffer.from(JSON.stringify(claims)).toString("base64url");
+    const sig = createSign("RSA-SHA256").update(head + "." + body).sign(privateKey).toString("base64url");
+    return `${head}.${body}.${sig}`;
+  };
+  const nowS = Math.floor(Date.now() / 1000);
+  const base = { iss: "https://securetoken.google.com/noor-test", aud: "noor-test",
+    sub: "google-sub-1", iat: nowS, exp: nowS + 3600, name: "إدارة نور" };
+  try {
+    env.FIREBASE_PROJECT_ID = "noor-test";
+    // non-admin Google email refused
+    r = await worker.fetch(post("/api/auth/google-admin",
+      { idToken: sign({ ...base, email: "someone@gmail.com", email_verified: true }) }), env);
+    assert.equal(r.status, 403);
+    // unverified admin email refused
+    r = await worker.fetch(post("/api/auth/google-admin",
+      { idToken: sign({ ...base, email: "info@alwarithtech.com", email_verified: false }) }), env);
+    assert.equal(r.status, 403);
+    // verified admin email creates approved admin and returns a session
+    r = await worker.fetch(post("/api/auth/google-admin",
+      { idToken: sign({ ...base, email: "info@alwarithtech.com", email_verified: true }) }), env);
+    assert.equal(r.status, 200);
+    const body = await r.json();
+    assert.equal(body.user.role, "admin");
+    assert.equal(body.user.status, "approved");
+    r = await worker.fetch(req("/api/admin/students", { headers: { Authorization: "Bearer " + body.token } }), env);
+    assert.equal(r.status, 200);
+  } finally { globalThis.fetch = realFetch; }
 });

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>رفع الدروس - Noor Pro Academy</title>
+<title>إدارة الأكاديمية - Noor Pro Academy</title>
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
@@ -11,9 +11,16 @@
 <body class="page-auth">
 <div class="auth-wrapper">
   <main class="auth-form-side">
-    <div class="form-container">
+    <div class="form-container admin-container">
       <a class="logo" href="dashboard.html"><img class="logo-icon" src="assets/logo-icon.png" alt="" width="44" height="44"><span class="logo-text">Noor Pro Academy</span></a>
-      <h1>رفع درس فيديو</h1>
+      <h1>إدارة الأكاديمية</h1>
+      <section class="admin-section" aria-labelledby="pendingTitle">
+        <h2 id="pendingTitle">طلبات الطلاب المعلّقة</h2>
+        <p class="subtitle">الطالب لا يدخل ولا يشاهد أي درس قبل موافقتك هنا.</p>
+        <div id="pendingStudents"><p class="track-empty">جارٍ تحميل الطلبات...</p></div>
+        <div class="form-status" id="studentsStatus" role="status" aria-live="polite"></div>
+      </section>
+      <h2 class="admin-upload-title">رفع درس فيديو</h2>
       <p class="subtitle">يُرفع الفيديو إلى تخزين R2 على أجزاء، ويظهر للطلاب المسجّلين في المسار.</p>
       <form id="uploadForm" novalidate>
         <div class="input-group">
@@ -64,6 +71,56 @@ async function api(path, opts = {}) {
   if (!res.ok) throw new Error(data.error || "حدث خطأ أثناء الرفع.");
   return data;
 }
+
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function studentsStatus(type, message) {
+  const box = $("studentsStatus");
+  box.className = "form-status show " + type;
+  box.textContent = message;
+}
+async function loadPendingStudents() {
+  const box = $("pendingStudents");
+  try {
+    const data = await api("/api/admin/students?status=pending");
+    if (!data.students.length) {
+      box.innerHTML = '<p class="track-empty">لا توجد طلبات معلّقة الآن.</p>';
+      return;
+    }
+    box.innerHTML = data.students.map((st) => `
+      <div class="student-row" data-id="${esc(st.id)}">
+        <div class="student-info">
+          <strong>${esc(st.name)}</strong>
+          <span dir="ltr">${esc(st.email)}</span>
+          <small>${new Date(st.createdAt * 1000).toLocaleString("ar")}</small>
+        </div>
+        <div class="student-actions">
+          <button type="button" class="primary-btn approve-btn">موافقة</button>
+          <button type="button" class="secondary-btn reject-btn">رفض</button>
+        </div>
+      </div>`).join("");
+    box.querySelectorAll(".student-row").forEach((row) => {
+      const act = async (action, btn) => {
+        row.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+        try {
+          const res = await api(`/api/admin/students/${row.dataset.id}/${action}`,
+            { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+          studentsStatus("success", res.message || "تم.");
+          await loadPendingStudents();
+        } catch (err) {
+          studentsStatus("error", err.message);
+          row.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+        }
+      };
+      row.querySelector(".approve-btn").addEventListener("click", (e) => act("approve", e.target));
+      row.querySelector(".reject-btn").addEventListener("click", (e) => act("reject", e.target));
+    });
+  } catch (err) {
+    box.innerHTML = '<p class="track-empty">تعذر تحميل الطلبات. تأكد أنك مسجّل كإدارة.</p>';
+    studentsStatus("error", err.message);
+  }
+}
+loadPendingStudents();
 
 $("uploadForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -118,11 +175,6 @@ $("uploadForm").addEventListener("submit", async (e) => {
     btn.disabled = false;
   }
 });
-</script>
-
-
-<script>
-(async()=>{const box=document.createElement('div');box.style.marginTop='24px';box.innerHTML='<h2>الدروس الحالية</h2><div id="lessonList">جارٍ التحميل...</div>';document.querySelector('.form-container').appendChild(box);async function load(){const list=document.getElementById('lessonList');try{const data=await api('/api/me/dashboard');list.innerHTML='';let n=0;(data.videos||[]).forEach(l=>{const t=(data.tracks||[]).find(x=>x.id===l.track_id)||{};n++;const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;align-items:center;justify-content:space-between;margin:8px 0';const s=document.createElement('span');s.textContent=(t.title||t.name||t.id)+': '+l.title;const b=document.createElement('button');b.type='button';b.textContent='حذف';b.style.cssText='background:#c0392b;color:#fff;border:0;border-radius:8px;padding:6px 14px;cursor:pointer';b.onclick=async()=>{if(b.textContent!=='تأكيد الحذف؟'){b.textContent='تأكيد الحذف؟';return;}b.disabled=true;try{await api('/api/admin/videos/'+encodeURIComponent(l.id),{method:'POST'});showStatus('success','تم حذف الدرس.');load();}catch(e){showStatus('error',e.message);b.disabled=false;}};row.appendChild(s);row.appendChild(b);list.appendChild(row);});if(!n)list.textContent='لا توجد دروس حالياً.';}catch(e){list.textContent=e.message;}}load();})();
 </script>
 </body>
 </html>
