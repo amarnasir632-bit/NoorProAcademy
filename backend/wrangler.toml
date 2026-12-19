@@ -6,7 +6,7 @@ compatibility_date = "2026-12-16"
 [[d1_databases]]
 binding = "DB"
 database_name = "noor-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "a6285aa9-597f-4941-af3a-3eac0d70a124"
 
 # حاوية R2 لفيديوهات الدروس (خاصة، لا تُفتح للعامة).
 [[r2_buckets]]
