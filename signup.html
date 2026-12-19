@@ -65,15 +65,15 @@
           </select>
         </div>
 
-        <div class="input-group">
-          <label for="adminCode">رمز الإدارة (للإدارة فقط، اتركه فارغاً إن كنت طالباً)</label>
+        <p class="switch-text"><button type="button" id="adminSignupToggle" class="link-btn">تسجيل إدارة الأكاديمية</button></p>
+        <div class="input-group" id="adminCodeGroup" hidden>
+          <label for="adminCode">رمز الإدارة السري</label>
           <input type="password" id="adminCode" name="adminCode" placeholder="رمز سري خاص بالإدارة" autocomplete="off">
         </div>
 
         <div class="terms">
           <input type="checkbox" id="terms" name="terms" required>
-          <!-- TODO: اربط الشروط والخصوصية بصفحات حقيقية قبل الإطلاق -->
-          <label for="terms">أوافق على <a href="#">الشروط والأحكام</a> و <a href="#">سياسة الخصوصية</a></label>
+          <label for="terms">أوافق على <a href="terms.html" target="_blank" rel="noopener">الشروط والأحكام</a> و <a href="privacy.html" target="_blank" rel="noopener">سياسة الخصوصية</a></label>
         </div>
 
         <button type="submit" class="auth-btn">إنشاء حساب</button>

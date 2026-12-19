@@ -356,3 +356,5 @@ footer p{color:#c4e5df;font-size:14px}
 .testimonials{margin-top:60px}
 
 .dark .track-details .card h3,.dark .curriculum strong{color:#e8f3f1}
+.link-btn{background:none;border:0;color:var(--main);font:inherit;font-weight:700;cursor:pointer;text-decoration:underline;padding:4px}
+.draft-note{border:0;color:var(--muted);font-weight:400;font-size:13px;padding:0}

@@ -455,3 +455,31 @@ test("content protection: session/device-bound short stream link, renew, session
   r = await worker.fetch(req("/api/health"), env);
   assert.equal((await r.json()).features.contentProtection, true);
 });
+
+test("admin resets student password; student cannot; old password and sessions die", async () => {
+  const env = makeEnv();
+  let r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "طالب", lastName: "نور", email: "s@b.com", password: "oldpassword1", terms: true, trackId: "arabic" }), env);
+  assert.equal(r.status, 201);
+  const student = (await r.json()).token;
+  const sid = env._db.prepare("SELECT id FROM users WHERE email='s@b.com'").get().id;
+  // student cannot reset own or anyone's password via admin route
+  r = await worker.fetch(post(`/api/admin/students/${sid}/reset-password`, { password: "newpassword1" }, student), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com", password: "adminpass1", terms: true,
+      adminCode: "test-admin-secret-code-123" }), env);
+  const admin = (await r.json()).token;
+  // too short rejected
+  r = await worker.fetch(post(`/api/admin/students/${sid}/reset-password`, { password: "short" }, admin), env);
+  assert.equal(r.status, 400);
+  r = await worker.fetch(post(`/api/admin/students/${sid}/reset-password`, { password: "newpassword1" }, admin), env);
+  assert.equal(r.status, 200);
+  // old session revoked, old password dead, new password works
+  r = await worker.fetch(req("/api/auth/me", { headers: { Authorization: "Bearer " + student } }), env);
+  assert.equal(r.status, 401);
+  r = await worker.fetch(post("/api/auth/login", { email: "s@b.com", password: "oldpassword1" }), env);
+  assert.equal(r.status, 401);
+  r = await worker.fetch(post("/api/auth/login", { email: "s@b.com", password: "newpassword1" }), env);
+  assert.equal(r.status, 200);
+});

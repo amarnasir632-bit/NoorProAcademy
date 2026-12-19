@@ -14,6 +14,8 @@
     <div class="form-container admin-container">
       <a class="logo" href="dashboard.html"><img class="logo-icon" src="assets/logo-icon.png" alt="" width="44" height="44"><span class="logo-text">Noor Pro Academy</span></a>
       <h1>إدارة الأكاديمية</h1>
+      <p class="subtitle" id="adminDenied" hidden>حسابك الحالي ليس حساب إدارة، لذلك لا تظهر أدوات الإدارة هنا.</p>
+      <div id="adminOnly" hidden>
       <section class="admin-section" aria-labelledby="pendingTitle">
         <h2 id="pendingTitle">الطلاب وأهلية الوصول</h2>
         <p class="subtitle">الطالب يسجل ويدخل حسابه، والدروس لا تفتح إلا بعد منحك أهلية الوصول لمساره. يمكنك سحبها في أي وقت.</p>
@@ -52,6 +54,7 @@
         <button type="submit" class="auth-btn" id="uploadBtn">رفع الدرس</button>
         <div class="form-status" id="formStatus" role="status" aria-live="polite"></div>
       </form>
+      </div>
       <p class="switch-text"><a href="dashboard.html">عودة إلى لوحة التحكم</a></p>
     </div>
   </main>
@@ -121,9 +124,25 @@ async function loadPendingStudents() {
               data-track="${esc(t.id)}" data-action="${has ? "revoke" : "grant"}">
               ${has ? "سحب" : "منح"} ${esc(t.title)}</button>`;
           }).join("")}
+          <button type="button" class="secondary-btn reset-pw-btn">إعادة تعيين كلمة المرور</button>
         </div>
       </div>`).join("");
       box.querySelectorAll(".student-row").forEach((row) => {
+        const resetBtn = row.querySelector(".reset-pw-btn");
+        if (resetBtn) resetBtn.addEventListener("click", async () => {
+          const pw = prompt("كلمة المرور الجديدة للطالب (8 أحرف على الأقل). ستُلغى جلساته الحالية:");
+          if (pw === null) return;
+          if (pw.length < 8) { studentsStatus("error", "كلمة المرور يجب أن تكون 8 أحرف على الأقل."); return; }
+          if (!confirm("تأكيد إعادة تعيين كلمة مرور هذا الطالب؟")) return;
+          resetBtn.disabled = true;
+          try {
+            const res = await api(`/api/admin/students/${row.dataset.id}/reset-password`,
+              { method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ password: pw }) });
+            studentsStatus("success", res.message || "أُعيد تعيين كلمة المرور.");
+          } catch (err) { studentsStatus("error", err.message); }
+          finally { resetBtn.disabled = false; }
+        });
         row.querySelectorAll(".access-btn").forEach((btn) =>
           btn.addEventListener("click", async () => {
             row.querySelectorAll("button").forEach((b) => { b.disabled = true; });
@@ -132,8 +151,7 @@ async function loadPendingStudents() {
                 { method: "POST", headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ trackId: btn.dataset.track, action: btn.dataset.action }) });
               studentsStatus("success", res.message || "تم.");
-              await loadPendingStudents();
-            } catch (err) {
+              await             } catch (err) {
               studentsStatus("error", err.message);
               row.querySelectorAll("button").forEach((b) => { b.disabled = false; });
             }
@@ -210,7 +228,21 @@ async function loadLessons() {
     box.innerHTML = '<p class="track-empty">' + msg + '</p>';
   }
 }
-loadLessons();
+/* لا تظهر أي أداة إدارة (طلاب/دروس/رفع) إلا بعد تأكيد الخادم أن الحساب إدارة */
+(async () => {
+  try {
+    const me = await api("/api/auth/me");
+    if (me.user && me.user.role === "admin") {
+      $("adminOnly").hidden = false;
+      loadPendingStudents();
+      loadLessons();
+      return;
+    }
+  } catch (e) {
+    if (e.status === 401) { window.location.href = "login.html"; return; }
+  }
+  $("adminDenied").hidden = false;
+})();
 
 $("uploadForm").addEventListener("submit", async (e) => {
   e.preventDefault();

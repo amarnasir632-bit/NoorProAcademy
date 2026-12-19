@@ -545,6 +545,25 @@ async function setAccess(env, req, id, action) {
   });
 }
 
+// إعادة تعيين كلمة مرور طالب من الإدارة (لا خدمة بريد بعد): كلمة جديدة
+// يسلّمها الأدمن للطالب بنفسه، وتُلغى جلسات الطالب الحالية فورًا.
+async function resetStudentPassword(env, req, id) {
+  const { error } = await requireAdmin(env, req);
+  if (error) return error;
+  const b = await body(req);
+  const password = String(b.password || "");
+  if (password.length < 8)
+    return fail(env, req, 400, "كلمة المرور يجب أن تكون 8 أحرف على الأقل.");
+  const target = await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='student'").bind(id).first();
+  if (!target) return fail(env, req, 404, "الطالب غير موجود.");
+  const { hash, salt } = await hashPassword(password);
+  await env.DB.prepare("UPDATE users SET password_hash=?,password_salt=? WHERE id=?")
+    .bind(hash, salt, id).run();
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(id).run();
+  return json(env, req, { ok: true,
+    message: "أُعيد تعيين كلمة مرور الطالب وأُلغيت جلساته الحالية. سلّمه الكلمة الجديدة بنفسك." });
+}
+
 async function setStudentStatus(env, req, id, status) {
   // توافق خلفي: الموافقة = منح كل المسارات، والرفض = سحب الكل + حالة مرفوض
   const res = await setAccess(env, new Request(req.url, {
@@ -632,13 +651,13 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(env, req) });
     try {
       await ensureSchema(env);
-      if (path === "/api/health") return json(env, req, { ok: true, service: "noor-api", features: { studentApproval: true, adminStudents: true, studentAccess: true, contentProtection: true } });
+      if (path === "/api/health") return json(env, req, { ok: true, service: "noor-api", features: { studentApproval: true, adminStudents: true, studentAccess: true, contentProtection: true, adminPasswordReset: true } });
       if (path === "/api/tracks" && req.method === "GET") return json(env, req, { tracks: TRACKS });
       if (path === "/api/auth/signup" && req.method === "POST") return signup(env, req);
       if (path === "/api/auth/login" && req.method === "POST") return login(env, req);
       if (path === "/api/auth/google-admin" && req.method === "POST") return googleAdminLogin(env, req);
       if (path === "/api/auth/forgot" && req.method === "POST")
-        return fail(env, req, 501, "استعادة كلمة المرور بالبريد غير مفعّلة بعد. تواصل مع إدارة الأكاديمية.");
+        return fail(env, req, 501, "استعادة كلمة المرور بالبريد غير مفعّلة بعد. راسل إدارة الأكاديمية عبر واتساب +211913409769 لطلب إعادة تعيينها.");
 
       const videoStream = path.match(/^\/api\/videos\/([\w-]+)\/stream$/);
       if (videoStream && req.method === "GET") return stream(env, req, url, videoStream[1]);
@@ -657,6 +676,8 @@ export default {
           method: "POST", headers: req.headers, body: JSON.stringify(b),
         }), accessAction[1], b.action);
       }
+      const resetAction = path.match(/^\/api\/admin\/students\/([\w-]+)\/reset-password$/);
+      if (resetAction && req.method === "POST") return resetStudentPassword(env, req, resetAction[1]);
       const studentAction = path.match(/^\/api\/admin\/students\/([\w-]+)\/(approve|reject)$/);
       if (studentAction && req.method === "POST")
         return setStudentStatus(env, req, studentAction[1], studentAction[2] === "approve" ? "approved" : "rejected");

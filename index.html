@@ -55,18 +55,18 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
       <p class="section-subtitle">اختر المسار الذي يناسب أهدافك وابدأ رحلتك بخطوات واضحة ومنظمة.</p>
     </div>
     <div class="cards">
-      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/english.mp4" poster="assets/videos/english.jpg" muted loop playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار اللغة الإنجليزية" width="720" height="404"></video><div class="card-badge">EN</div></div><h3>اللغة الإنجليزية</h3><p>تعلم من الصفر حتى الاحتراف في المحادثة والقراءة والكتابة.</p><a href="signup.html" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
-      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/arabic.mp4" poster="assets/videos/arabic.jpg" muted loop playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار اللغة العربية" width="720" height="404"></video><div class="card-badge">AR</div></div><h3>اللغة العربية</h3><p>إتقان النحو والإملاء والبلاغة والتواصل السليم.</p><a href="signup.html" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
-      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/computer.mp4" poster="assets/videos/computer.jpg" muted loop playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار الحاسوب" width="720" height="404"></video><div class="card-badge">IT</div></div><h3>الحاسوب</h3><p>أساسيات الحاسوب والتطبيقات المكتبية والمهارات الرقمية الحديثة.</p><a href="signup.html" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
+      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/english.mp4" poster="assets/videos/english.jpg" controls playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار اللغة الإنجليزية" width="720" height="404"></video><div class="card-badge">EN</div></div><h3>اللغة الإنجليزية</h3><p>تعلم من الصفر حتى الاحتراف في المحادثة والقراءة والكتابة.</p><a href="signup.html?track=english" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
+      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/arabic.mp4" poster="assets/videos/arabic.jpg" controls playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار اللغة العربية" width="720" height="404"></video><div class="card-badge">AR</div></div><h3>اللغة العربية</h3><p>إتقان النحو والإملاء والبلاغة والتواصل السليم.</p><a href="signup.html?track=arabic" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
+      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/computer.mp4" poster="assets/videos/computer.jpg" controls playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار الحاسوب" width="720" height="404"></video><div class="card-badge">IT</div></div><h3>الحاسوب</h3><p>أساسيات الحاسوب والتطبيقات المكتبية والمهارات الرقمية الحديثة.</p><a href="signup.html?track=computer" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
     </div>
   </div>
 </section>
 
 <section class="live" id="live">
   <div class="container">
-    <h2>الفصل المباشر القادم</h2>
-    <p>محادثة اللغة الإنجليزية | السبت 7:00 مساءً</p>
-    <a class="primary-btn" href="login.html">انضم الآن</a>
+    <h2>الفصول المباشرة</h2>
+    <p>يُعلن موعد الفصل المباشر القادم ورابطه للطلاب المسجّلين في لوحتهم، ويصلهم عبر إدارة الأكاديمية.</p>
+    <a class="primary-btn" id="liveJoinBtn" href="login.html">انضم الآن</a>
   </div>
 </section>
 
@@ -79,6 +79,8 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
       <li><a href="contact.html">اتصل بنا</a></li>
       <li><a href="login.html">تسجيل الدخول</a></li>
       <li><a href="signup.html">إنشاء حساب</a></li>
+      <li><a href="terms.html">الشروط والأحكام</a></li>
+      <li><a href="privacy.html">سياسة الخصوصية</a></li>
     </ul>
   </div>
 </footer>

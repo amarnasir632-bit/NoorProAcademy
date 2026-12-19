@@ -98,6 +98,18 @@ const deviceId = () => {
   } catch (e) { return ""; }
 };
 const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} };
+const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } catch (e) { return false; } };
+
+/* طالب مسجّل: لوحته ظاهرة في الصفحات العامة، ولا يُعاد لنماذج الدخول/التسجيل */
+(() => {
+  if (!hasSession()) return;
+  if ($("loginForm") || $("signupForm")) { window.location.replace("dashboard.html"); return; }
+  document.querySelectorAll(".login-nav-btn, .footer-links a[href='login.html']").forEach((a) => {
+    a.href = "dashboard.html"; a.textContent = "لوحتي";
+  });
+  const live = $("liveJoinBtn");
+  if (live) { live.href = "dashboard.html"; live.textContent = "اذهب إلى لوحتك"; }
+})();
 
 /* ===== تسجيل الدخول ===== */
 (() => {
@@ -105,12 +117,7 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
   if (!form) return;
   setupPasswordToggle();
   setupGoogleButton();
-  const forgot = document.querySelector(".forgot");
-  if (forgot) forgot.addEventListener("click", async (e) => {
-    e.preventDefault();
-    try { await api("/api/auth/forgot", { method: "POST", body: "{}" }); }
-    catch (err) { showStatus("info", err.message); }
-  });
+  // نسيت كلمة المرور: رابط واتساب مباشر للإدارة (لا خدمة بريد بعد)
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -141,6 +148,16 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
   if (!form) return;
   setupPasswordToggle();
   setupGoogleButton();
+  // اختيار المسار مسبقًا من زر «سجّل في المسار» (?track=english)
+  const wanted = new URLSearchParams(location.search).get("track");
+  if (wanted && ["english", "arabic", "computer"].includes(wanted)) $("trackId").value = wanted;
+  // رمز الإدارة مخفي خلف رابط، لا يظهر للطالب العادي
+  const adminToggle = $("adminSignupToggle");
+  if (adminToggle) adminToggle.addEventListener("click", () => {
+    const g = $("adminCodeGroup");
+    g.hidden = !g.hidden;
+    if (!g.hidden) $("adminCode").focus();
+  });
 
   const password = $("password");
   const confirmPassword = $("confirmPassword");
@@ -262,20 +279,11 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
   }
 })();
 
-/* ===== فيديوهات البطاقات: تعمل فقط أثناء ظهورها على الشاشة ===== */
+/* ===== فيديوهات البطاقات التعريفية: تشغيل بيد الزائر بأدوات التحكم ===== */
 (function () {
   const videos = document.querySelectorAll(".card-video");
-  if (!videos.length) return;
-  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduce || !("IntersectionObserver" in window)) return; // يبقى الفيديو صورة ثابتة (poster)
-  const io = new IntersectionObserver((entries) => {
-    entries.forEach((en) => {
-      const v = en.target;
-      if (en.isIntersecting) { const p = v.play(); if (p && p.catch) p.catch(() => {}); }
-      else v.pause();
-    });
-  }, { threshold: 0.35 });
-  videos.forEach((v) => io.observe(v));
+  videos.forEach((v) => v.addEventListener("play", () =>
+    videos.forEach((o) => { if (o !== v) o.pause(); })));
 })();
 
 /* ===== لوحة التحكم: مسارات ودروس من الخادم ===== */
