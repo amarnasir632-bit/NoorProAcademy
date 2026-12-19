@@ -287,3 +287,49 @@ test("student without eligibility enters dashboard but cannot enroll or watch", 
   r = await worker.fetch(req("/api/health"), env);
   assert.equal((await r.json()).features.studentAccess, true);
 });
+
+test("admin lessons list and delete: admin succeeds, student refused", async () => {
+  const env = makeEnv();
+  let r = await worker.fetch(post("/api/auth/signup", {
+    firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com",
+    password: "password1", terms: true, adminCode: "test-admin-secret-code-123",
+  }), env);
+  const admin = (await r.json()).token;
+  r = await worker.fetch(post("/api/auth/signup", {
+    firstName: "طالب", lastName: "تجريبي", email: "s@b.com",
+    password: "password1", terms: true, trackId: "english",
+  }), env);
+  const student = (await r.json()).token;
+  const adminId = env._db.prepare("SELECT id FROM users WHERE email=?")
+    .get("info@alwarithtech.com").id;
+  env._db.prepare(
+    `INSERT INTO videos(id,title,track_id,r2_key,content_type,size_bytes,status,uploaded_by,created_at)
+     VALUES(?,?,?,?,?,?,?,?,?)`)
+    .run("vid-del", "درس للحذف", "english", "videos/vid-del.mp4", "video/mp4", 1, "ready", adminId, 1);
+  env._store.set("videos/vid-del.mp4", Buffer.from("x"));
+
+  // غير الإدارة: لا قائمة ولا حذف
+  r = await worker.fetch(req("/api/admin/videos", { headers: { Authorization: "Bearer " + student } }), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(req("/api/admin/videos/vid-del",
+    { method: "DELETE", headers: { Authorization: "Bearer " + student } }), env);
+  assert.equal(r.status, 403);
+  assert.ok(env._store.has("videos/vid-del.mp4"));
+
+  // الإدارة: القائمة تعرض الدرس، والحذف يزيل السجل والملف
+  r = await worker.fetch(req("/api/admin/videos", { headers: { Authorization: "Bearer " + admin } }), env);
+  assert.equal(r.status, 200);
+  assert.deepEqual((await r.json()).videos.map((v) => v.id), ["vid-del"]);
+  r = await worker.fetch(req("/api/admin/videos/vid-del",
+    { method: "DELETE", headers: { Authorization: "Bearer " + admin } }), env);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).fileDeleted, true);
+  assert.equal(env._store.has("videos/vid-del.mp4"), false);
+  r = await worker.fetch(req("/api/admin/videos", { headers: { Authorization: "Bearer " + admin } }), env);
+  assert.deepEqual((await r.json()).videos, []);
+  // حذف ثانٍ: رسالة عربية واضحة لا خطأ خام
+  r = await worker.fetch(req("/api/admin/videos/vid-del",
+    { method: "DELETE", headers: { Authorization: "Bearer " + admin } }), env);
+  assert.equal(r.status, 404);
+  assert.match((await r.json()).error, /غير موجود/);
+});

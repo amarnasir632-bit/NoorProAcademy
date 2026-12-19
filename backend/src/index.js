@@ -301,14 +301,34 @@ async function uploadAbort(env, req) {
   return json(env, req, { ok: true });
 }
 
+async function listAdminVideos(env, req) {
+  const { error } = await requireAdmin(env, req);
+  if (error) return error;
+  const { results } = await env.DB.prepare(
+    "SELECT id,title,track_id,status,created_at FROM videos ORDER BY created_at DESC").all();
+  return json(env, req, {
+    videos: results.map((v) => ({
+      id: v.id, title: v.title, trackId: v.track_id,
+      trackTitle: (TRACKS.find((t) => t.id === v.track_id) || {}).title || v.track_id,
+      status: v.status, createdAt: v.created_at,
+    })),
+  });
+}
+
 async function deleteVideo(env, req, id) {
   const { error } = await requireAdmin(env, req);
   if (error) return error;
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(id).first();
-  if (!video) return fail(env, req, 404, "الفيديو غير موجود.");
-  await env.VIDEOS.delete(video.r2_key);
+  if (!video) return fail(env, req, 404, "الدرس غير موجود، ربما حُذف من قبل.");
+  // احذف السجل أولًا حتى يختفي الدرس عن الطلاب فورًا؛ فشل حذف الملف
+  // من التخزين لا يُبقي درسًا محذوفًا ظاهرًا، ويُبلَّغ عنه في الرد.
   await env.DB.prepare("DELETE FROM videos WHERE id=?").bind(id).run();
-  return json(env, req, { ok: true });
+  let fileDeleted = true;
+  try { await env.VIDEOS.delete(video.r2_key); } catch { fileDeleted = false; }
+  return json(env, req, {
+    ok: true, fileDeleted,
+    message: fileDeleted ? "حُذف الدرس." : "حُذف الدرس من الموقع، لكن تعذر حذف ملفه من التخزين.",
+  });
 }
 
 // ---- Streaming (enrolled students / admin) ----
@@ -563,6 +583,7 @@ export default {
       const studentAction = path.match(/^\/api\/admin\/students\/([\w-]+)\/(approve|reject)$/);
       if (studentAction && req.method === "POST")
         return setStudentStatus(env, req, studentAction[1], studentAction[2] === "approve" ? "approved" : "rejected");
+      if (path === "/api/admin/videos" && req.method === "GET") return listAdminVideos(env, req);
       if (path === "/api/admin/videos/init" && req.method === "POST") return uploadInit(env, req);
       if (path === "/api/admin/videos/part" && req.method === "PUT") return uploadPart(env, req, url);
       if (path === "/api/admin/videos/complete" && req.method === "POST") return uploadComplete(env, req);
