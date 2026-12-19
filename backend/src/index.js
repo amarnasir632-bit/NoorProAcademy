@@ -402,7 +402,7 @@ async function googleAdminLogin(env, req) {
   const b = await body(req);
   const { claims, error } = await verifyFirebaseIdToken(env, b.idToken);
   if (error === "not_configured")
-    return fail(env, req, 501, "دخول الإدارة عبر Google غير مفعّل بعد: ينقص إعداد مشروع Firebase. الدخول بالبريد وكلمة المرور يعمل كالمعتاد.");
+    return fail(env, req, 501, "دخول الإدارة عبر Google غير متاح حاليًا. سجّل بالبريد وكلمة المرور.");
   if (error || !claims) return fail(env, req, 401, "تعذر التحقق من حساب Google.");
   const email = String(claims.email || "").trim().toLowerCase();
   if (!email || claims.email_verified !== true)
@@ -439,7 +439,7 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(env, req) });
     try {
       await ensureSchema(env);
-      if (path === "/api/health") return json(env, req, { ok: true, service: "noor-api" });
+      if (path === "/api/health") return json(env, req, { ok: true, service: "noor-api", features: { studentApproval: true, adminStudents: true } });
       if (path === "/api/tracks" && req.method === "GET") return json(env, req, { tracks: TRACKS });
       if (path === "/api/auth/signup" && req.method === "POST") return signup(env, req);
       if (path === "/api/auth/login" && req.method === "POST") return login(env, req);

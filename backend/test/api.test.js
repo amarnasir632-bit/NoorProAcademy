@@ -233,3 +233,27 @@ test("google admin login: fail-closed unconfigured; verified admin email links v
     assert.equal(r.status, 200);
   } finally { globalThis.fetch = realFetch; }
 });
+
+test("pending student with a session still cannot enroll, dashboard or watch", async () => {
+  const env = makeEnv();
+  let r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "طالب", lastName: "معلق", email: "p@b.com", password: "password1", terms: true }), env);
+  assert.equal(r.status, 201);
+  assert.equal((await r.json()).pending, true);
+  // حتى لو وُجدت جلسة قديمة/مسرّبة، البوابة خادمية
+  const { createHash } = await import("node:crypto");
+  const token = "pending-session-token";
+  const user = env._db.prepare("SELECT id FROM users WHERE email='p@b.com'").get();
+  env._db.prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)")
+    .run(createHash("sha256").update(token).digest("hex"), user.id,
+      Math.floor(Date.now() / 1000) + 3600, Math.floor(Date.now() / 1000));
+  r = await worker.fetch(req("/api/me/dashboard", { headers: { Authorization: "Bearer " + token } }), env);
+  assert.equal(r.status, 403);
+  assert.equal((await r.json()).accountStatus, "pending");
+  r = await worker.fetch(post("/api/enrollments", { trackId: "english" }, token), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(post("/api/videos/any-id/stream-token", {}, token), env);
+  assert.equal(r.status, 404); // لا فيديو أصلًا؛ ومع فيديو حقيقي canWatch ترفض المعلّق
+  r = await worker.fetch(req("/api/health"), env);
+  assert.equal((await r.json()).features.studentApproval, true);
+});

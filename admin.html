@@ -21,7 +21,7 @@
         <div class="form-status" id="studentsStatus" role="status" aria-live="polite"></div>
       </section>
       <h2 class="admin-upload-title">رفع درس فيديو</h2>
-      <p class="subtitle">يُرفع الفيديو إلى تخزين R2 على أجزاء، ويظهر للطلاب المسجّلين في المسار.</p>
+      <p class="subtitle">اختر المسار وملف الفيديو، وسيظهر الدرس للطلاب المسجّلين في المسار بعد اكتمال الرفع.</p>
       <form id="uploadForm" novalidate>
         <div class="input-group">
           <label for="title">عنوان الدرس</label>
@@ -68,7 +68,11 @@ async function api(path, opts = {}) {
     headers: { Authorization: "Bearer " + token, ...(opts.headers || {}) },
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "حدث خطأ أثناء الرفع.");
+  if (!res.ok) {
+    const err = new Error(data.error || "حدث خطأ. حاول مرة أخرى.");
+    err.status = res.status;
+    throw err;
+  }
   return data;
 }
 
@@ -116,8 +120,15 @@ async function loadPendingStudents() {
       row.querySelector(".reject-btn").addEventListener("click", (e) => act("reject", e.target));
     });
   } catch (err) {
-    box.innerHTML = '<p class="track-empty">تعذر تحميل الطلبات. تأكد أنك مسجّل كإدارة.</p>';
-    studentsStatus("error", err.message);
+    const msg = err.status === 404
+      ? "نسخة الخادم المنشورة أقدم من صفحة الإدارة ولا تعرف طلبات الطلاب بعد. انشر الخادم والواجهة معًا ثم حدّث الصفحة."
+      : err.status === 403
+        ? "حسابك الحالي ليس حساب إدارة، لذلك لا تظهر طلبات الطلاب."
+        : err.status === 401
+          ? "انتهت جلسة الدخول. سجّل دخولك بحساب الإدارة ثم حاول مرة أخرى."
+          : "تعذر تحميل الطلبات الآن. تحقق من الاتصال وحاول مرة أخرى.";
+    box.innerHTML = '<p class="track-empty">' + msg + '</p>';
+    studentsStatus("error", msg);
   }
 }
 loadPendingStudents();

@@ -65,8 +65,15 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
       </div>
       <div class="track-layout">
         <div id="playerBox" class="track-player" hidden>
+          <div class="player-frame">
+            <video id="lessonPlayer" controls playsinline preload="metadata"></video>
+          </div>
           <h4 id="nowPlaying" class="now-playing"></h4>
-          <video id="lessonPlayer" controls playsinline preload="metadata"></video>
+          <p id="lessonMeta" class="lesson-meta"></p>
+          <div class="lesson-nav">
+            <button type="button" id="prevLesson" class="secondary-btn">الدرس السابق</button>
+            <button type="button" id="nextLesson" class="secondary-btn">الدرس التالي</button>
+          </div>
         </div>
         <aside class="track-playlist">
           <h4 class="track-lessons-title">قائمة تشغيل دروس المسار</h4>

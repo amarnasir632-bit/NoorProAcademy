@@ -325,3 +325,19 @@ footer p{color:#c4e5df;font-size:14px}
 .student-actions .primary-btn,.student-actions .secondary-btn{padding:9px 18px}
 .student-actions button:disabled{opacity:.6;cursor:wait}
 .lesson-row .lesson-play{margin-inline-start:auto;color:var(--main);font-size:13px}
+
+/* إصلاحات اختبار 2026-12-19 */
+[hidden]{display:none!important}
+.input-group select,.input-group input[type=file]{width:100%;min-height:52px;padding:13px 14px;border:1px solid var(--border);border-radius:12px;font:inherit;font-size:16px;background:#fff;color:var(--ink)}
+.input-group select:focus,.input-group input[type=file]:focus{border-color:var(--main);box-shadow:0 0 0 3px rgba(15,157,138,.12);outline:none}
+.input-group input[type=file]::file-selector-button{min-height:40px;margin-inline-end:12px;padding:8px 16px;border:0;border-radius:10px;background:#e3f5f0;color:var(--deep);font:inherit;font-weight:700;cursor:pointer}
+.track-player{background:transparent;overflow:visible}
+.player-frame{background:#000;border-radius:16px;overflow:hidden;aspect-ratio:16/9;max-height:72vh;margin:auto}
+.player-frame video{width:100%;height:100%;max-height:72vh;object-fit:contain;background:#000;display:block}
+.now-playing{color:var(--deep);padding:14px 2px 4px;font-size:20px}
+.lesson-meta{color:var(--muted);font-size:14px;margin:0 2px 12px}
+.lesson-nav{display:flex;gap:10px;flex-wrap:wrap}
+.lesson-nav button{min-height:48px;padding:10px 18px;cursor:pointer}
+.lesson-nav button:disabled{opacity:.45;cursor:default}
+.dark .now-playing{color:#e8f3f1}
+@media(max-width:860px){.player-frame{border-radius:12px;max-height:62vh}.now-playing{font-size:18px}}

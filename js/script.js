@@ -31,12 +31,12 @@ function setupPasswordToggle() {
 function setupGoogleButton() {
   const btn = $("googleBtn");
   if (!btn) return;
+  const cfg = window.NOOR_FIREBASE_CONFIG;
+  // غير مفعّل: لا زر ولا رسالة تقنية للعموم إطلاقًا
+  if (!cfg || !cfg.apiKey || !cfg.projectId) { btn.hidden = true; return; }
+  btn.hidden = false;
+  document.querySelectorAll(".google-divider").forEach((d) => { d.hidden = false; });
   btn.addEventListener("click", async () => {
-    const cfg = window.NOOR_FIREBASE_CONFIG;
-    if (!cfg || !cfg.apiKey || !cfg.projectId) {
-      showStatus("info", "دخول الإدارة عبر Google غير مفعّل بعد (ينقص إعداد Firebase). سجّل بالبريد وكلمة المرور.");
-      return;
-    }
     btn.disabled = true;
     try {
       const [{ initializeApp }, { getAuth, GoogleAuthProvider, signInWithPopup }] = await Promise.all([
@@ -377,22 +377,35 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
              </button>`).join("")
         : `<p class="track-empty">دروس هذا المسار ستظهر هنا فور رفعها.</p>`;
 
-      list.querySelectorAll(".lesson-row").forEach((btn) =>
-        btn.addEventListener("click", async () => {
-          try {
-            const { url, title } = await api(`/api/videos/${btn.dataset.video}/stream-token`, { method: "POST", body: "{}" });
-            const player = $("lessonPlayer");
-            const lessonTitle = title || btn.dataset.title;
-            player.src = API_BASE + url;
-            player.title = lessonTitle;
-            player.setAttribute("aria-label", lessonTitle);
-            $("playerBox").hidden = false;
-            $("nowPlaying").textContent = lessonTitle;
-            list.querySelectorAll(".lesson-row").forEach((b) => b.classList.toggle("active", b === btn));
-            $("playerBox").scrollIntoView({ behavior: "smooth", block: "center" });
-            player.play().catch(() => {});
-          } catch (e) { alert(e.message); }
-        }));
+      let current = -1;
+      const selectLesson = async (index, autoplay) => {
+        const btn = list.querySelectorAll(".lesson-row")[index];
+        if (!btn) return;
+        try {
+          const { url, title } = await api(`/api/videos/${btn.dataset.video}/stream-token`, { method: "POST", body: "{}" });
+          const player = $("lessonPlayer");
+          const lessonTitle = title || btn.dataset.title;
+          current = index;
+          player.src = API_BASE + url;
+          player.title = lessonTitle;
+          player.setAttribute("aria-label", lessonTitle);
+          $("playerBox").hidden = false;
+          $("nowPlaying").textContent = lessonTitle;
+          $("lessonMeta").textContent = `الدرس ${index + 1} من ${lessons.length} — ${track.title}`;
+          $("prevLesson").disabled = index <= 0;
+          $("nextLesson").disabled = index >= lessons.length - 1;
+          list.querySelectorAll(".lesson-row").forEach((b, i) => {
+            b.classList.toggle("active", i === index);
+            b.setAttribute("aria-current", i === index ? "true" : "false");
+          });
+          if (autoplay) player.play().catch(() => {});
+        } catch (e) { alert(e.message); }
+      };
+      list.querySelectorAll(".lesson-row").forEach((btn, i) =>
+        btn.addEventListener("click", () => selectLesson(i, true)));
+      $("prevLesson").onclick = () => selectLesson(current - 1, true);
+      $("nextLesson").onclick = () => selectLesson(current + 1, true);
+      if (lessons.length) selectLesson(0, false);
       view.scrollIntoView({ behavior: "smooth" });
     };
 
