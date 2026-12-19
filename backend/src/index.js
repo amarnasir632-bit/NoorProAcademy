@@ -63,6 +63,21 @@ async function body(req) {
   try { return await req.json(); } catch { return {}; }
 }
 const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e || "");
+// الاسم يُعرض في قائمة الإدارة والعلامة المائية: لا وسوم ولا طول مفرط،
+// والدفاع طبقتان (رفض خادمي + تهريب عند العرض في الواجهة).
+const validName = (n) => n.length >= 1 && n.length <= 40 && !/[<>\u0000-\u001f\u007f]/.test(n);
+const COMMON_PASSWORDS = new Set(["12345678","123456789","1234567890","87654321",
+  "password","password1","password123","qwerty123","qwertyuiop","11111111","00000000",
+  "abcd1234","letmein123","admin123","iloveyou","football","sunshine","princess",
+  "welcome1","shadow123","superman","trustno1","noor1234","academy1"]);
+const PASSWORD_MSG = "كلمة المرور ضعيفة أو شائعة. اختر 8 أحرف على الأقل تجمع نوعين: حروف وأرقام أو رموز، وتجنب الكلمات الشائعة.";
+function validPassword(pw) {
+  if (!pw || pw.length < 8 || pw.length > 128) return false;
+  if (COMMON_PASSWORDS.has(pw.toLowerCase())) return false;
+  if (/^(.)\1+$/.test(pw)) return false;
+  const kinds = [/\p{L}/u, /\d/, /[^\p{L}\d\s]/u].filter((r) => r.test(pw)).length;
+  return kinds >= 2 || pw.length >= 14;
+}
 
 // Existing D1 databases predate approval/Google linking. Add columns lazily
 // (schema.sql covers fresh databases); existing users default to approved so
@@ -190,16 +205,17 @@ async function signup(env, req) {
   const lastName = String(b.lastName || "").trim();
   const email = String(b.email || "").trim().toLowerCase();
   const password = String(b.password || "");
-  if (!firstName || !lastName) return fail(env, req, 400, "يرجى إدخال الاسم الأول والأخير.");
+  if (!validName(firstName) || !validName(lastName))
+    return fail(env, req, 400, "يرجى إدخال اسم صحيح (40 حرفًا كحد أقصى لكل جزء، دون رموز < أو >).");
   if (!validEmail(email)) return fail(env, req, 400, "يرجى إدخال بريد إلكتروني صحيح.");
-  if (password.length < 8) return fail(env, req, 400, "يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.");
+  if (!validPassword(password)) return fail(env, req, 400, PASSWORD_MSG);
   if (b.terms !== true) return fail(env, req, 400, "يرجى الموافقة على الشروط والأحكام للمتابعة.");
   const trackId = String(b.trackId || "");
   const adminEmailPre = isAdminEmail(env, email);
   if (!adminEmailPre && !TRACKS.some((t) => t.id === trackId))
     return fail(env, req, 400, "اختر مسارك التعليمي لإنشاء الحساب.");
   const exists = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
-  if (exists) return fail(env, req, 409, "يوجد حساب بهذا البريد الإلكتروني. سجّل دخولك.");
+  if (exists) return fail(env, req, 409, "تعذر إنشاء الحساب بهذا البريد. إن كان لديك حساب سجّل دخولك، أو جرّب بريدًا آخر.");
   const adminEmail = isAdminEmail(env, email);
   if (adminEmail && !(await validAdminCode(env, b.adminCode)))
     return fail(env, req, 403, "تسجيل حساب الإدارة يتطلب رمز الإدارة السري الصحيح.");
@@ -226,7 +242,8 @@ async function login(env, req) {
   const email = String(b.email || "").trim().toLowerCase();
   const password = String(b.password || "");
   const u = await env.DB.prepare("SELECT * FROM users WHERE email=?").bind(email).first();
-  if (!u) return fail(env, req, 401, "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
+  if (!u) { await hashPassword(password, b64(new Uint8Array(16).buffer));
+    return fail(env, req, 401, "البريد الإلكتروني أو كلمة المرور غير صحيحة."); }
   const { hash } = await hashPassword(password, u.password_salt);
   if (!timingSafeEqual(hash, u.password_hash))
     return fail(env, req, 401, "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
@@ -552,8 +569,7 @@ async function resetStudentPassword(env, req, id) {
   if (error) return error;
   const b = await body(req);
   const password = String(b.password || "");
-  if (password.length < 8)
-    return fail(env, req, 400, "كلمة المرور يجب أن تكون 8 أحرف على الأقل.");
+  if (!validPassword(password)) return fail(env, req, 400, PASSWORD_MSG);
   const target = await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='student'").bind(id).first();
   if (!target) return fail(env, req, 404, "الطالب غير موجود.");
   const { hash, salt } = await hashPassword(password);
@@ -651,7 +667,7 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(env, req) });
     try {
       await ensureSchema(env);
-      if (path === "/api/health") return json(env, req, { ok: true, service: "noor-api", features: { studentApproval: true, adminStudents: true, studentAccess: true, contentProtection: true, adminPasswordReset: true } });
+      if (path === "/api/health") return json(env, req, { ok: true, service: "noor-api", features: { studentApproval: true, adminStudents: true, studentAccess: true, contentProtection: true, adminPasswordReset: true, securityHardening: true } });
       if (path === "/api/tracks" && req.method === "GET") return json(env, req, { tracks: TRACKS });
       if (path === "/api/auth/signup" && req.method === "POST") return signup(env, req);
       if (path === "/api/auth/login" && req.method === "POST") return login(env, req);

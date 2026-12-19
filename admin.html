@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Cache-Control" content="no-store">
 <title>إدارة الأكاديمية - Noor Pro Academy</title>
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;800&display=swap" rel="stylesheet">
@@ -51,7 +52,7 @@
           <div class="strength-bar"><div id="progressFill" style="width:0%"></div></div>
           <span id="progressText">0%</span>
         </div>
-        <button type="submit" class="auth-btn" id="uploadBtn">رفع الدرس</button>
+        <button type="submit" class="auth-btn" id="uploadBtn" disabled>رفع الدرس</button>
         <div class="form-status" id="formStatus" role="status" aria-live="polite"></div>
       </form>
       </div>
@@ -64,7 +65,12 @@
 const $ = (id) => document.getElementById(id);
 const API_BASE = (window.NOOR_API_BASE || "").replace(/\/$/, "");
 const token = localStorage.getItem("noorSessionToken");
-if (!token) window.location.href = "login.html";
+if (!token) window.location.replace("login.html?reason=admin");
+window.addEventListener("pageshow", (e) => {
+  if (!localStorage.getItem("noorSessionToken"))
+    window.location.replace("login.html?reason=admin");
+  else if (e.persisted) window.location.reload();
+});
 
 function showStatus(type, message) {
   const box = $("formStatus");
@@ -130,9 +136,9 @@ async function loadPendingStudents() {
       box.querySelectorAll(".student-row").forEach((row) => {
         const resetBtn = row.querySelector(".reset-pw-btn");
         if (resetBtn) resetBtn.addEventListener("click", async () => {
-          const pw = prompt("كلمة المرور الجديدة للطالب (8 أحرف على الأقل). ستُلغى جلساته الحالية:");
+          const pw = prompt("كلمة المرور الجديدة للطالب (8 أحرف على الأقل تجمع حروفًا وأرقامًا، غير شائعة). ستُلغى جلساته الحالية:");
           if (pw === null) return;
-          if (pw.length < 8) { studentsStatus("error", "كلمة المرور يجب أن تكون 8 أحرف على الأقل."); return; }
+          if (pw.length < 8) { studentsStatus("error", "كلمة المرور يجب أن تكون 8 أحرف على الأقل تجمع حروفًا وأرقامًا."); return; }
           if (!confirm("تأكيد إعادة تعيين كلمة مرور هذا الطالب؟")) return;
           resetBtn.disabled = true;
           try {
@@ -151,7 +157,8 @@ async function loadPendingStudents() {
                 { method: "POST", headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ trackId: btn.dataset.track, action: btn.dataset.action }) });
               studentsStatus("success", res.message || "تم.");
-              await             } catch (err) {
+              await loadPendingStudents();
+            } catch (err) {
               studentsStatus("error", err.message);
               row.querySelectorAll("button").forEach((b) => { b.disabled = false; });
             }
@@ -177,7 +184,6 @@ async function loadPendingStudents() {
     studentsStatus("error", msg);
   }
 }
-loadPendingStudents();
 
 
 function lessonsStatus(type, message) {
@@ -234,6 +240,7 @@ async function loadLessons() {
     const me = await api("/api/auth/me");
     if (me.user && me.user.role === "admin") {
       $("adminOnly").hidden = false;
+      $("uploadBtn").disabled = false;
       loadPendingStudents();
       loadLessons();
       return;

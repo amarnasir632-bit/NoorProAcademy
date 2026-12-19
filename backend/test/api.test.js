@@ -74,10 +74,10 @@ test("full flow: self signup with track, locked lessons, grant, enroll, upload, 
   // student signup + duplicate + wrong login
   // بلا اختيار مسار يُرفض التسجيل
   let r = await worker.fetch(post("/api/auth/signup",
-    { firstName: "أحمد", lastName: "محمد", email: "a@b.com", password: "password1", terms: true }), env);
+    { firstName: "أحمد", lastName: "محمد", email: "a@b.com", password: "NoorLearn9", terms: true }), env);
   assert.equal(r.status, 400);
   r = await worker.fetch(post("/api/auth/signup",
-    { firstName: "أحمد", lastName: "محمد", email: "a@b.com", password: "password1", terms: true, trackId: "english" }), env);
+    { firstName: "أحمد", lastName: "محمد", email: "a@b.com", password: "NoorLearn9", terms: true, trackId: "english" }), env);
   assert.equal(r.status, 201);
   const pendingBody = await r.json();
   assert.equal(pendingBody.awaitingAccess, true);
@@ -96,10 +96,10 @@ test("full flow: self signup with track, locked lessons, grant, enroll, upload, 
   r = await worker.fetch(post("/api/enrollments", { trackId: "english" }, earlyStudent), env);
   assert.equal(r.status, 403);
   // والدخول بكلمة المرور يعمل أيضًا قبل المنح
-  r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "password1" }), env);
+  r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "NoorLearn9" }), env);
   assert.equal(r.status, 200);
   r = await worker.fetch(post("/api/auth/signup",
-    { firstName: "أحمد", lastName: "محمد", email: "a@b.com", password: "password1", terms: true, trackId: "english" }), env);
+    { firstName: "أحمد", lastName: "محمد", email: "a@b.com", password: "NoorLearn9", terms: true, trackId: "english" }), env);
   assert.equal(r.status, 409);
   r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "wrong-pass" }), env);
   assert.equal(r.status, 401);
@@ -132,7 +132,7 @@ test("full flow: self signup with track, locked lessons, grant, enroll, upload, 
   const grantBody = await r.json();
   assert.equal(grantBody.user.status, "approved");
   assert.deepEqual(grantBody.grantedTracks, ["english"]);
-  r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "password1" }), env);
+  r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "NoorLearn9" }), env);
   assert.equal(r.status, 200);
   const student = (await r.json()).token;
   // approved student still cannot upload or list students
@@ -186,7 +186,7 @@ test("full flow: self signup with track, locked lessons, grant, enroll, upload, 
   assert.equal(r.status, 403);
   r = await worker.fetch(req(url), env);
   assert.equal(r.status, 401); // رابط البث السابق مات مع السحب
-  r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "password1" }), env);
+  r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "NoorLearn9" }), env);
   assert.equal(r.status, 200);
   // سجل التدقيق: منح ثم سحب، بفاعل ووقت
   r = await worker.fetch(req("/api/admin/students", { headers: { Authorization: "Bearer " + admin } }), env);
@@ -211,11 +211,11 @@ test("admin signup fails closed without secret; login never auto-promotes", asyn
   // pre-existing student row that somehow holds the admin email stays student on login
   const env2 = makeEnv();
   r = await worker.fetch(post("/api/auth/signup",
-    { firstName: "طالب", lastName: "عادي", email: "s@b.com", password: "password1", terms: true, trackId: "arabic" }), env2);
+    { firstName: "طالب", lastName: "عادي", email: "s@b.com", password: "NoorLearn9", terms: true, trackId: "arabic" }), env2);
   assert.equal(r.status, 201);
   env2._db.prepare("UPDATE users SET email='info@alwarithtech.com', status='approved'").run();
   r = await worker.fetch(post("/api/auth/login",
-    { email: "info@alwarithtech.com", password: "password1" }), env2);
+    { email: "info@alwarithtech.com", password: "NoorLearn9" }), env2);
   assert.equal(r.status, 200);
   assert.equal((await r.json()).user.role, "student");
 });
@@ -265,7 +265,7 @@ test("google admin login: fail-closed unconfigured; verified admin email links v
 test("student without eligibility enters dashboard but cannot enroll or watch", async () => {
   const env = makeEnv();
   let r = await worker.fetch(post("/api/auth/signup",
-    { firstName: "طالب", lastName: "معلق", email: "p@b.com", password: "password1", terms: true, trackId: "computer" }), env);
+    { firstName: "طالب", lastName: "معلق", email: "p@b.com", password: "NoorLearn9", terms: true, trackId: "computer" }), env);
   assert.equal(r.status, 201);
   assert.equal((await r.json()).awaitingAccess, true);
   // حتى لو وُجدت جلسة قديمة/مسرّبة، البوابة خادمية
@@ -292,12 +292,12 @@ test("admin lessons list and delete: admin succeeds, student refused", async () 
   const env = makeEnv();
   let r = await worker.fetch(post("/api/auth/signup", {
     firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com",
-    password: "password1", terms: true, adminCode: "test-admin-secret-code-123",
+    password: "NoorLearn9", terms: true, adminCode: "test-admin-secret-code-123",
   }), env);
   const admin = (await r.json()).token;
   r = await worker.fetch(post("/api/auth/signup", {
     firstName: "طالب", lastName: "تجريبي", email: "s@b.com",
-    password: "password1", terms: true, trackId: "english",
+    password: "NoorLearn9", terms: true, trackId: "english",
   }), env);
   const student = (await r.json()).token;
   const adminId = env._db.prepare("SELECT id FROM users WHERE email=?")
@@ -342,14 +342,14 @@ test("content protection: session/device-bound short stream link, renew, session
     const r = await worker.fetch(req("/api/auth/signup", {
       method: "POST", headers: UA1,
       body: JSON.stringify({ firstName: "طالب", lastName: "حماية", email,
-        password: "password1", terms: true, trackId: "english", ...extra }),
+        password: "NoorLearn9", terms: true, trackId: "english", ...extra }),
     }), env);
     assert.equal(r.status, 201);
     return r.json();
   };
   const adminR = await worker.fetch(post("/api/auth/signup", {
     firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com",
-    password: "password1", terms: true, adminCode: "test-admin-secret-code-123",
+    password: "NoorLearn9", terms: true, adminCode: "test-admin-secret-code-123",
   }), env);
   const admin = (await adminR.json()).token;
   const a = await signup("a-protect@b.com", { deviceId: "device-a1" });
@@ -441,7 +441,7 @@ test("content protection: session/device-bound short stream link, renew, session
   // من جهاز معروف لا تُقفل، وبعد خروج جهاز يدخل الثالث
   const login = (deviceId) => worker.fetch(req("/api/auth/login", {
     method: "POST", headers: UA1,
-    body: JSON.stringify({ email: "b-protect@b.com", password: "password1", deviceId }),
+    body: JSON.stringify({ email: "b-protect@b.com", password: "NoorLearn9", deviceId }),
   }), env);
   r = await login("device-b2"); assert.equal(r.status, 200);
   const b2 = (await r.json()).token;
@@ -482,4 +482,46 @@ test("admin resets student password; student cannot; old password and sessions d
   assert.equal(r.status, 401);
   r = await worker.fetch(post("/api/auth/login", { email: "s@b.com", password: "newpassword1" }), env);
   assert.equal(r.status, 200);
+});
+
+test("security hardening: HTML name, common/weak password, student upload refused", async () => {
+  const env = makeEnv();
+  const base = { lastName: "محمد", email: "sec@b.com", password: "NoorLearn9",
+    terms: true, trackId: "english" };
+  // حمولة حقن HTML في الاسم تُرفض خادميًا ولا تُخزن
+  let r = await worker.fetch(post("/api/auth/signup",
+    { ...base, firstName: '<img src=x onerror=alert(1)>' }), env);
+  assert.equal(r.status, 400);
+  r = await worker.fetch(post("/api/auth/signup",
+    { ...base, firstName: "أ".repeat(41) }), env);
+  assert.equal(r.status, 400);
+  assert.equal(env._db.prepare("SELECT COUNT(*) n FROM users").get().n, 0);
+  // كلمات شائعة/أحادية النوع تُرفض
+  for (const password of ["12345678", "password1", "abcdefgh", "11111111"]) {
+    r = await worker.fetch(post("/api/auth/signup",
+      { ...base, firstName: "أحمد", password }), env);
+    assert.equal(r.status, 400, password);
+  }
+  // تسجيل سليم ثم محاولة رفع كطالب: رفض خادمي 403، وبلا جلسة 401
+  r = await worker.fetch(post("/api/auth/signup", { ...base, firstName: "أحمد" }), env);
+  assert.equal(r.status, 201);
+  const student = (await r.json()).token;
+  const init = { title: "درس", trackId: "english", sizeBytes: 10, contentType: "video/mp4" };
+  r = await worker.fetch(post("/api/admin/videos/init", init, student), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(post("/api/admin/videos/init", init), env);
+  assert.equal(r.status, 401);
+  r = await worker.fetch(req("/api/admin/videos",
+    { headers: { Authorization: "Bearer " + student } }), env);
+  assert.equal(r.status, 403);
+  // رسالة البريد المكرر عامة لا تؤكد وجود الحساب صراحة
+  r = await worker.fetch(post("/api/auth/signup", { ...base, firstName: "أحمد" }), env);
+  assert.equal(r.status, 409);
+  assert.doesNotMatch((await r.json()).error, /يوجد حساب/);
+  // دخول فاشل: نفس الرسالة لبريد موجود وغير موجود
+  const e1 = await (await worker.fetch(post("/api/auth/login",
+    { email: "sec@b.com", password: "WrongPass9" }), env)).json();
+  const e2 = await (await worker.fetch(post("/api/auth/login",
+    { email: "nobody@b.com", password: "WrongPass9" }), env)).json();
+  assert.equal(e1.error, e2.error);
 });

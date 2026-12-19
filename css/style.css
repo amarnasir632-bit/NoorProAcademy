@@ -258,11 +258,11 @@ footer p{color:#c4e5df;font-size:14px}
 @keyframes authFadeUp { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes authGradient { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
 @keyframes authFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-16px); } }
-.page-auth .form-container > * { animation: authFadeUp .7s ease both; }
-.page-auth .form-container > *:nth-child(2) { animation-delay: .08s; }
-.page-auth .form-container > *:nth-child(3) { animation-delay: .16s; }
-.page-auth .form-container > *:nth-child(4) { animation-delay: .24s; }
-.page-auth .form-container > *:nth-child(5) { animation-delay: .32s; }
+.page-auth .form-container > * { animation: authFadeUp .35s ease both; }
+.page-auth .form-container > *:nth-child(2) { animation-delay: .04s; }
+.page-auth .form-container > *:nth-child(3) { animation-delay: .08s; }
+.page-auth .form-container > *:nth-child(4) { animation-delay: .12s; }
+.page-auth .form-container > *:nth-child(5) { animation-delay: .16s; }
 .page-auth .input-group input { transition: border-color .25s ease, box-shadow .25s ease, transform .25s ease; }
 .page-auth .input-group input:focus { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(0,0,0,.12); outline: none; }
 .page-auth .auth-btn { position: relative; overflow: hidden; transition: transform .2s ease, box-shadow .2s ease; }
@@ -273,7 +273,7 @@ footer p{color:#c4e5df;font-size:14px}
 .page-auth .auth-image-side::before, .page-auth .auth-image-side::after { content: ""; position: absolute; border-radius: 50%; background: rgba(255,255,255,.14); animation: authFloat 6s ease-in-out infinite; }
 .page-auth .auth-image-side::before { width: 220px; height: 220px; top: -70px; inset-inline-start: -60px; }
 .page-auth .auth-image-side::after { width: 150px; height: 150px; bottom: -40px; inset-inline-end: -30px; animation-delay: 1.5s; }
-.page-auth .feature { animation: authFadeUp .7s ease both; }
+.page-auth .feature { animation: authFadeUp .35s ease both; }
 .page-auth .feature:nth-child(2) { animation-delay: .15s; }
 .page-auth .feature:nth-child(3) { animation-delay: .3s; }
 @media (prefers-reduced-motion: reduce) {
@@ -358,3 +358,8 @@ footer p{color:#c4e5df;font-size:14px}
 .dark .track-details .card h3,.dark .curriculum strong{color:#e8f3f1}
 .link-btn{background:none;border:0;color:var(--main);font:inherit;font-weight:700;cursor:pointer;text-decoration:underline;padding:4px}
 .draft-note{border:0;color:var(--muted);font-weight:400;font-size:13px;padding:0}
+
+/* إصلاحات الاختبار المكثف الثاني */
+.dashboard-hero h1{overflow-wrap:anywhere}
+#userName{overflow-wrap:anywhere;word-break:break-word}
+.student-info strong{overflow-wrap:anywhere}

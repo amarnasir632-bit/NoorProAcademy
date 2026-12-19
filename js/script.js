@@ -6,6 +6,10 @@
 /* ===== مساعدات مشتركة ===== */
 const $ = (id) => document.getElementById(id);
 
+function clearStatus() {
+  const box = $("formStatus");
+  if (box) { box.className = "form-status"; box.textContent = ""; }
+}
 function showStatus(type, message) {
   const box = $("formStatus");
   if (!box) return;
@@ -102,10 +106,24 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
 
 /* طالب مسجّل: لوحته ظاهرة في الصفحات العامة، ولا يُعاد لنماذج الدخول/التسجيل */
 (() => {
+  // زر الرجوع بعد الخروج قد يعرض صفحة محمية من ذاكرة المتصفح: أعد التحقق
+  window.addEventListener("pageshow", (e) => {
+    const protectedPage = document.body.classList.contains("page-dashboard");
+    if (protectedPage && !hasSession()) { window.location.replace("login.html"); return; }
+    if (($("loginForm") || $("signupForm")) && hasSession()) {
+      window.location.replace("dashboard.html"); return;
+    }
+    if (e.persisted && protectedPage) window.location.reload();
+  });
   if (!hasSession()) return;
   if ($("loginForm") || $("signupForm")) { window.location.replace("dashboard.html"); return; }
-  document.querySelectorAll(".login-nav-btn, .footer-links a[href='login.html']").forEach((a) => {
+  // «لوحتي» للروابط فقط: زر الخروج ورابط الإدارة لا يُمسّان أبدًا
+  document.querySelectorAll(
+    "a.login-nav-btn:not(#adminLink), .footer-links a[href='login.html']").forEach((a) => {
     a.href = "dashboard.html"; a.textContent = "لوحتي";
+  });
+  document.querySelectorAll(".footer-links a[href='signup.html']").forEach((a) => {
+    const li = a.closest("li"); if (li) li.hidden = true; else a.hidden = true;
   });
   const live = $("liveJoinBtn");
   if (live) { live.href = "dashboard.html"; live.textContent = "اذهب إلى لوحتك"; }
@@ -117,10 +135,14 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
   if (!form) return;
   setupPasswordToggle();
   setupGoogleButton();
+  if (new URLSearchParams(location.search).get("reason") === "admin")
+    showStatus("info", "سجّل دخولك أولًا للوصول إلى إدارة الأكاديمية.");
+  form.addEventListener("input", clearStatus);
   // نسيت كلمة المرور: رابط واتساب مباشر للإدارة (لا خدمة بريد بعد)
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    clearStatus();
     const email = $("email"), password = $("password");
     if (!email.checkValidity()) { showStatus("error", "يرجى إدخال بريد إلكتروني صحيح."); email.focus(); return; }
     if (!password.value) { showStatus("error", "يرجى إدخال كلمة المرور."); password.focus(); return; }
@@ -165,17 +187,21 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
   const text = $("strengthText");
   const matchMsg = $("matchMsg");
 
+  const COMMON = ["12345678","123456789","password","password1","qwerty123",
+    "11111111","00000000","abcd1234","admin123","noor1234"];
+  const passwordOk = (v) => v.length >= 8 && v.length <= 128 &&
+    !COMMON.includes(v.toLowerCase()) && !/^(.)\1+$/.test(v) &&
+    ([ /\p{L}/u, /\d/, /[^\p{L}\d\s]/u ].filter((r) => r.test(v)).length >= 2 ||
+     v.length >= 14);
   const scorePassword = (v) => {
     if (!v) return 0;
-    if (v.length < 8) return 1;
-    const kinds = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((r) => r.test(v)).length;
-    if (kinds <= 1) return 1;
-    if (kinds === 2) return v.length >= 12 ? 3 : 2;
-    return v.length >= 10 ? 3 : 2;
+    if (!passwordOk(v)) return 1;
+    const kinds = [/\p{L}/u, /\d/, /[^\p{L}\d\s]/u].filter((r) => r.test(v)).length;
+    return (v.length >= 12 && kinds >= 2) || kinds >= 3 ? 3 : 2;
   };
   const LEVELS = [
     { w: "0%", c: "transparent", t: "قوة كلمة المرور", tc: "var(--muted)" },
-    { w: "33%", c: "var(--red)", t: "ضعيفة", tc: "var(--red)" },
+    { w: "33%", c: "var(--red)", t: "ضعيفة: اجمع حروفًا وأرقامًا", tc: "var(--red)" },
     { w: "66%", c: "var(--orange)", t: "متوسطة", tc: "var(--orange)" },
     { w: "100%", c: "var(--green)", t: "قوية", tc: "var(--green)" }
   ];
@@ -192,16 +218,22 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
       matchMsg.textContent = "✗ كلمات المرور غير متطابقة"; matchMsg.style.color = "var(--red)";
     }
   };
+  form.addEventListener("input", clearStatus);
   password.addEventListener("input", () => { updateStrength(); updateMatch(); });
   confirmPassword.addEventListener("input", updateMatch);
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    clearStatus();
     const fail = (msg, el) => { showStatus("error", msg); el.focus(); };
-    if (!$("firstName").value.trim()) return fail("يرجى إدخال الاسم الأول.", $("firstName"));
-    if (!$("lastName").value.trim()) return fail("يرجى إدخال الاسم الأخير.", $("lastName"));
+    const nameOk = (v) => v.trim().length >= 1 && v.trim().length <= 40 && !/[<>]/.test(v);
+    if (!nameOk($("firstName").value))
+      return fail("يرجى إدخال الاسم الأول صحيحًا (40 حرفًا كحد أقصى، دون < أو >).", $("firstName"));
+    if (!nameOk($("lastName").value))
+      return fail("يرجى إدخال الاسم الأخير صحيحًا (40 حرفًا كحد أقصى، دون < أو >).", $("lastName"));
     if (!$("email").checkValidity()) return fail("يرجى إدخال بريد إلكتروني صحيح.", $("email"));
-    if (password.value.length < 8) return fail("يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.", password);
+    if (!passwordOk(password.value))
+      return fail("كلمة المرور ضعيفة أو شائعة. اختر 8 أحرف على الأقل تجمع نوعين: حروف وأرقام أو رموز.", password);
     if (password.value !== confirmPassword.value) return fail("كلمات المرور غير متطابقة.", confirmPassword);
     if (!$("trackId").value) return fail("اختر مسارك التعليمي لإنشاء الحساب.", $("trackId"));
     if (!$("terms").checked) return fail("يرجى الموافقة على الشروط والأحكام للمتابعة.", $("terms"));
@@ -519,40 +551,10 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
   })();
 })();
 
-// Animated password strength line: weak = red sagging curve, strong = green straight line
-(function () {
-  var pw = document.getElementById("password");
-  if (!pw) return;
-  var wrap = pw.closest(".password-wrapper") || pw;
-  var box = document.createElement("div");
-  box.className = "pw-line-wrap";
-  box.innerHTML = '<svg viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true"><path d="M1 3 Q 50 3 99 3"/></svg><div class="pw-line-text" aria-live="polite"></div>';
-  wrap.insertAdjacentElement("afterend", box);
-  var path = box.querySelector("path"), text = box.querySelector(".pw-line-text");
-  function score(v) {
-    var s = 0;
-    if (v.length >= 8) s++;
-    if (v.length >= 12) s++;
-    if (/[a-z]/.test(v) && /[A-Z]/.test(v)) s++;
-    if (/\d/.test(v)) s++;
-    if (/[^A-Za-z0-9]/.test(v)) s++;
-    return s;
-  }
-  function render() {
-    var v = pw.value;
-    if (!v) { path.setAttribute("d", "M1 3 Q 50 3 99 3"); path.style.stroke = "#cbd5e1"; text.textContent = ""; return; }
-    var s = score(v);
-    if (s <= 1) { path.setAttribute("d", "M1 3 Q 50 16 99 3"); path.style.stroke = "#ef4444"; text.style.color = "#ef4444"; text.textContent = "ضعيفة. أضف كلمة أخرى أو رموزاً."; }
-    else if (s <= 3) { path.setAttribute("d", "M1 3 Q 50 9 99 3"); path.style.stroke = "#f59e0b"; text.style.color = "#f59e0b"; text.textContent = "متوسطة. الطول أهم من التعقيد."; }
-    else { path.setAttribute("d", "M1 3 Q 50 3 99 3"); path.style.stroke = "#22c55e"; text.style.color = "#22c55e"; text.textContent = "قوية. الطول يتفوق على التعقيد."; }
-  }
-  pw.addEventListener("input", function () { if (wrap.classList) wrap.classList.remove("pw-fall"); render(); });
-  render();
-  window.__pwError = function () {
-    path.setAttribute("d", "M1 3 Q 50 16 99 3");
-    path.style.stroke = "#ef4444";
-    text.style.color = "#ef4444";
-    text.textContent = "كلمة المرور غير صحيحة.";
-    if (wrap.classList) { wrap.classList.remove("pw-fall"); void wrap.offsetWidth; wrap.classList.add("pw-fall"); }
-  };
-})();
+// عند خطأ كلمة المرور: اهتزاز النموذج فقط، بلا مقياس ثانٍ يناقض مقياس التسجيل
+// وبلا رسالة مكررة تحت الحقل.
+window.__pwError = function () {
+  var form = document.querySelector(".page-auth form");
+  if (!form) return;
+  form.classList.remove("shake"); void form.offsetWidth; form.classList.add("shake");
+};
