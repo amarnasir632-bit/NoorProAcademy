@@ -76,10 +76,28 @@ function ensureSchema(env) {
         "ALTER TABLE users ADD COLUMN google_sub TEXT",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_users_status_created ON users(status, created_at)",
+        "ALTER TABLE users ADD COLUMN chosen_track_id TEXT",
+        `CREATE TABLE IF NOT EXISTS access_grants (
+           user_id TEXT NOT NULL REFERENCES users(id), track_id TEXT NOT NULL,
+           granted_by TEXT, granted_at INTEGER NOT NULL,
+           revoked_by TEXT, revoked_at INTEGER,
+           PRIMARY KEY (user_id, track_id))`,
+        `CREATE TABLE IF NOT EXISTS access_audit (
+           id TEXT PRIMARY KEY, user_id TEXT NOT NULL, track_id TEXT NOT NULL,
+           action TEXT NOT NULL, actor_id TEXT, created_at INTEGER NOT NULL)`,
+        "CREATE INDEX IF NOT EXISTS idx_access_audit_user ON access_audit(user_id, created_at)",
       ]) {
         try { await env.DB.prepare(ddl).run(); }
         catch (e) { if (!/duplicate column|already exists/i.test(String(e && e.message || e))) throw e; }
       }
+      // مبدأ الإسناد: المعتمدون قبل هذا التغيير يبقون ممنوحين لكل المسارات،
+      // والمعلّقون بلا أهلية. INSERT OR IGNORE يجعلها آمنة عند التكرار ولا
+      // يعيد منح من سُحبت أهليته (الصف موجود وrevoked_at مضبوط).
+      for (const t of TRACKS)
+        await env.DB.prepare(
+          `INSERT OR IGNORE INTO access_grants(user_id,track_id,granted_by,granted_at)
+           SELECT id,?,NULL,? FROM users WHERE role='student' AND COALESCE(status,'approved')='approved'`)
+          .bind(t.id, now()).run();
     })().catch((e) => { schemaReadyByDb.delete(env.DB); throw e; });
     schemaReadyByDb.set(env.DB, schemaReady);
   }
@@ -91,7 +109,7 @@ async function currentUser(env, req) {
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!token) return null;
   const row = await env.DB.prepare(
-    `SELECT u.id,u.first_name,u.last_name,u.email,u.role,u.status FROM sessions s
+    `SELECT u.id,u.first_name,u.last_name,u.email,u.role,u.status,u.chosen_track_id FROM sessions s
      JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`)
     .bind(await sha256(token), now()).first();
   return row || null;
@@ -100,7 +118,17 @@ const publicUser = (u) => ({
   id: u.id, name: `${u.first_name} ${u.last_name}`.trim(),
   firstName: u.first_name, lastName: u.last_name, email: u.email, role: u.role,
   status: u.status || "approved",
+  chosenTrackId: u.chosen_track_id || null,
+  grantedTracks: u.grantedTracks || [],
 });
+async function grantedTracks(env, user) {
+  if (user.role === "admin") return TRACKS.map((t) => t.id);
+  const rows = (await env.DB.prepare(
+    "SELECT track_id FROM access_grants WHERE user_id=? AND revoked_at IS NULL")
+    .bind(user.id).all()).results;
+  return rows.map((r) => r.track_id);
+}
+const withAccess = async (env, user) => ({ ...user, grantedTracks: await grantedTracks(env, user) });
 async function newSession(env, userId) {
   const token = hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
   await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)")
@@ -130,6 +158,10 @@ async function signup(env, req) {
   if (!validEmail(email)) return fail(env, req, 400, "يرجى إدخال بريد إلكتروني صحيح.");
   if (password.length < 8) return fail(env, req, 400, "يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.");
   if (b.terms !== true) return fail(env, req, 400, "يرجى الموافقة على الشروط والأحكام للمتابعة.");
+  const trackId = String(b.trackId || "");
+  const adminEmailPre = isAdminEmail(env, email);
+  if (!adminEmailPre && !TRACKS.some((t) => t.id === trackId))
+    return fail(env, req, 400, "اختر مسارك التعليمي لإنشاء الحساب.");
   const exists = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
   if (exists) return fail(env, req, 409, "يوجد حساب بهذا البريد الإلكتروني. سجّل دخولك.");
   const adminEmail = isAdminEmail(env, email);
@@ -140,15 +172,17 @@ async function signup(env, req) {
   const role = adminEmail ? "admin" : "student";
   const status = role === "admin" ? "approved" : "pending";
   await env.DB.prepare(
-    "INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
-    .bind(id, firstName, lastName, email, hash, salt, role, status, now()).run();
-  const user = { id, first_name: firstName, last_name: lastName, email, role, status };
-  if (status === "pending")
-    return json(env, req, {
-      pending: true, user: publicUser(user),
-      message: "تم استلام طلبك. حسابك بانتظار موافقة إدارة الأكاديمية، ولن تتمكن من الدخول أو مشاهدة الدروس قبل الموافقة.",
-    }, 201);
-  return json(env, req, { token: await newSession(env, id), user: publicUser(user) }, 201);
+    "INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,status,chosen_track_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+    .bind(id, firstName, lastName, email, hash, salt, role, status,
+      role === "student" ? trackId : null, now()).run();
+  const user = { id, first_name: firstName, last_name: lastName, email, role, status,
+    chosen_track_id: role === "student" ? trackId : null, grantedTracks: [] };
+  // مبدأ الإسناد: الحساب يعمل ويدخل فورًا، والدروس مقفولة حتى تمنح الإدارة الأهلية
+  return json(env, req, {
+    token: await newSession(env, id), user: publicUser(user),
+    ...(status === "pending" ? { awaitingAccess: true,
+      message: "تم إنشاء حسابك. الدروس بانتظار منح الوصول من الإدارة." } : {}),
+  }, 201);
 }
 
 async function login(env, req) {
@@ -162,30 +196,35 @@ async function login(env, req) {
     return fail(env, req, 401, "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
   // No auto-promotion on login: role is fixed at signup (admin only with the
   // secret code), so a squatted admin-email account can never gain admin here.
-  if ((u.status || "approved") !== "approved")
+  if ((u.status || "approved") === "rejected")
     return json(env, req, {
-      error: u.status === "rejected"
-        ? "لم تتم الموافقة على حسابك. تواصل مع إدارة الأكاديمية."
-        : "حسابك بانتظار موافقة إدارة الأكاديمية. لن تتمكن من الدخول أو مشاهدة الدروس قبل الموافقة.",
-      accountStatus: u.status || "pending",
+      error: "لم تتم الموافقة على حسابك. تواصل مع إدارة الأكاديمية.",
+      accountStatus: "rejected",
     }, 403);
-  return json(env, req, { token: await newSession(env, u.id), user: publicUser(u) });
+  return json(env, req, { token: await newSession(env, u.id), user: publicUser(await withAccess(env, u)) });
 }
 
 async function dashboard(env, req, user) {
   const enr = await env.DB.prepare("SELECT track_id FROM enrollments WHERE user_id=?")
     .bind(user.id).all();
   const enrolled = enr.results.map((r) => r.track_id);
+  const granted = await grantedTracks(env, user);
+  const visible = enrolled.filter((t) => granted.includes(t));
   let videos = [];
-  if (enrolled.length || user.role === "admin") {
-    const marks = enrolled.map(() => "?").join(",");
+  if (visible.length || user.role === "admin") {
+    const marks = visible.map(() => "?").join(",");
     const q = user.role === "admin"
       ? "SELECT id,track_id,title,size_bytes,created_at FROM videos WHERE status='ready' ORDER BY created_at ASC"
       : `SELECT id,track_id,title,size_bytes,created_at FROM videos WHERE status='ready' AND track_id IN (${marks}) ORDER BY created_at ASC`;
     const stmt = env.DB.prepare(q);
-    videos = (await (enrolled.length && user.role !== "admin" ? stmt.bind(...enrolled) : stmt).all()).results;
+    videos = (await (visible.length && user.role !== "admin" ? stmt.bind(...visible) : stmt).all()).results;
   }
-  return json(env, req, { user: publicUser(user), tracks: TRACKS, enrolled, videos });
+  return json(env, req, {
+    user: publicUser({ ...user, grantedTracks: granted }),
+    tracks: TRACKS.map((t) => ({ ...t, granted: granted.includes(t.id),
+      chosen: user.chosen_track_id === t.id })),
+    enrolled, grantedTracks: granted, videos,
+  });
 }
 
 // ---- Video upload to R2 (admin, chunked multipart) ----
@@ -274,9 +313,12 @@ async function deleteVideo(env, req, id) {
 
 // ---- Streaming (enrolled students / admin) ----
 async function canWatch(env, user, video) {
-  if ((user.status || "approved") !== "approved") return false;
+  if ((user.status || "approved") === "rejected") return false;
   if (user.role === "admin") return true;
-  const row = await env.DB.prepare("SELECT 1 AS ok FROM enrollments WHERE user_id=? AND track_id=?")
+  const row = await env.DB.prepare(
+    `SELECT 1 AS ok FROM access_grants g JOIN enrollments e
+       ON e.user_id=g.user_id AND e.track_id=g.track_id
+     WHERE g.user_id=? AND g.track_id=? AND g.revoked_at IS NULL`)
     .bind(user.id, video.track_id).first();
   return !!row;
 }
@@ -287,7 +329,7 @@ async function streamToken(env, req, id) {
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=? AND status='ready'").bind(id).first();
   if (!video) return fail(env, req, 404, "الفيديو غير موجود.");
   if (!(await canWatch(env, user, video)))
-    return fail(env, req, 403, "سجّل في هذا المسار أولاً لمشاهدة الدرس.");
+    return fail(env, req, 403, "الدروس بانتظار منح الوصول من الإدارة. إن مُنحت الوصول سجّل في المسار أولاً.");
   const token = hex(crypto.getRandomValues(new Uint8Array(24)).buffer);
   await env.DB.prepare("INSERT INTO stream_tokens(token_hash,video_id,user_id,expires_at) VALUES(?,?,?,?)")
     .bind(await sha256(token), id, user.id, now() + STREAM_TOKEN_HOURS * 3600).run();
@@ -308,9 +350,12 @@ async function stream(env, req, url, id) {
   const t = url.searchParams.get("t") || "";
   const row = t && await env.DB.prepare(
     `SELECT st.video_id FROM stream_tokens st JOIN users u ON u.id=st.user_id
-     WHERE st.token_hash=? AND st.expires_at>? AND COALESCE(u.status,'approved')='approved'`)
+     JOIN videos v ON v.id=st.video_id
+     WHERE st.token_hash=? AND st.expires_at>? AND COALESCE(u.status,'approved')<>'rejected'
+       AND (u.role='admin' OR EXISTS (SELECT 1 FROM access_grants g
+         WHERE g.user_id=u.id AND g.track_id=v.track_id AND g.revoked_at IS NULL))`)
     .bind(await sha256(t), now()).first();
-  if (!row || row.video_id !== id) return fail(env, req, 401, "رابط المشاهدة منتهي أو الحساب غير معتمد. حدّث الصفحة.");
+  if (!row || row.video_id !== id) return fail(env, req, 401, "رابط المشاهدة منتهي أو لم تعد لديك أهلية وصول. حدّث الصفحة.");
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=? AND status='ready'").bind(id).first();
   if (!video) return fail(env, req, 404, "الفيديو غير موجود.");
   const range = parseRange(req.headers.get("Range"), video.size_bytes);
@@ -334,32 +379,85 @@ async function stream(env, req, url, id) {
 }
 
 
-// ---- Student approval (admin) ----
+// ---- Student access eligibility (admin, مبدأ الإسناد) ----
 async function listStudents(env, req, url) {
   const { error } = await requireAdmin(env, req);
   if (error) return error;
   const status = ["pending", "approved", "rejected"].includes(url.searchParams.get("status"))
-    ? url.searchParams.get("status") : "pending";
+    ? url.searchParams.get("status") : null;
   const rows = (await env.DB.prepare(
-    `SELECT id,first_name,last_name,email,role,status,created_at FROM users
-     WHERE role='student' AND COALESCE(status,'approved')=? ORDER BY created_at ASC`)
-    .bind(status).all()).results;
-  return json(env, req, { students: rows.map((u) => ({ ...publicUser(u), createdAt: u.created_at })) });
+    `SELECT id,first_name,last_name,email,role,status,chosen_track_id,created_at FROM users
+     WHERE role='student' ${status ? "AND COALESCE(status,'approved')=?" : ""}
+     ORDER BY created_at ASC`)
+    .bind(...(status ? [status] : [])).all()).results;
+  const grants = (await env.DB.prepare(
+    "SELECT user_id,track_id FROM access_grants WHERE revoked_at IS NULL").all()).results;
+  const audit = (await env.DB.prepare(
+    `SELECT a.user_id,a.track_id,a.action,a.created_at,
+            TRIM(COALESCE(u.first_name,'') || ' ' || COALESCE(u.last_name,'')) AS actor_name
+     FROM access_audit a LEFT JOIN users u ON u.id=a.actor_id
+     ORDER BY a.created_at DESC, a.rowid DESC LIMIT 50`).all()).results;
+  return json(env, req, {
+    tracks: TRACKS,
+    students: rows.map((u) => ({
+      ...publicUser(u), createdAt: u.created_at,
+      grantedTracks: grants.filter((g) => g.user_id === u.id).map((g) => g.track_id),
+    })),
+    audit: audit.map((a) => ({ userId: a.user_id, trackId: a.track_id, action: a.action,
+      actorName: a.actor_name || "الإدارة", createdAt: a.created_at })),
+  });
 }
 
-async function setStudentStatus(env, req, id, status) {
+async function setAccess(env, req, id, action) {
   const { user: admin, error } = await requireAdmin(env, req);
   if (error) return error;
+  const b = await body(req);
+  const trackIds = b.trackId === "all" ? TRACKS.map((t) => t.id)
+    : TRACKS.some((t) => t.id === b.trackId) ? [b.trackId] : null;
+  if (!trackIds) return fail(env, req, 400, "اختر مساراً صحيحاً لمنح الوصول أو سحبه.");
   const target = await env.DB.prepare("SELECT * FROM users WHERE id=? AND role='student'").bind(id).first();
   if (!target) return fail(env, req, 404, "الطالب غير موجود.");
+  for (const trackId of trackIds) {
+    if (action === "grant") {
+      await env.DB.prepare(
+        `INSERT INTO access_grants(user_id,track_id,granted_by,granted_at,revoked_by,revoked_at)
+         VALUES(?,?,?,?,NULL,NULL)
+         ON CONFLICT(user_id,track_id) DO UPDATE SET
+           granted_by=excluded.granted_by, granted_at=excluded.granted_at,
+           revoked_by=NULL, revoked_at=NULL`)
+        .bind(id, trackId, admin.id, now()).run();
+    } else {
+      await env.DB.prepare(
+        `INSERT INTO access_grants(user_id,track_id,granted_by,granted_at,revoked_by,revoked_at)
+         VALUES(?,?,NULL,?,?,?) ON CONFLICT(user_id,track_id) DO UPDATE SET
+           revoked_by=excluded.revoked_by, revoked_at=excluded.revoked_at`)
+        .bind(id, trackId, now(), admin.id, now()).run();
+    }
+    await env.DB.prepare(
+      "INSERT INTO access_audit(id,user_id,track_id,action,actor_id,created_at) VALUES(?,?,?,?,?,?)")
+      .bind(uid(), id, trackId, action, admin.id, now()).run();
+  }
+  const granted = await grantedTracks(env, target);
+  const status = target.status === "rejected" && action === "grant" ? "approved"
+    : granted.length ? "approved" : "pending";
   await env.DB.prepare(
     "UPDATE users SET status=?,status_updated_at=?,status_updated_by=? WHERE id=?")
     .bind(status, now(), admin.id, id).run();
   return json(env, req, {
-    ok: true,
-    user: publicUser({ ...target, status }),
-    message: status === "approved" ? "تمت الموافقة على الطالب." : "تم رفض طلب الطالب.",
+    ok: true, grantedTracks: granted,
+    user: publicUser({ ...target, status, grantedTracks: granted }),
+    message: action === "grant" ? "تم منح الطالب أهلية الوصول." : "تم سحب أهلية الوصول من الطالب.",
   });
+}
+
+async function setStudentStatus(env, req, id, status) {
+  // توافق خلفي: الموافقة = منح كل المسارات، والرفض = سحب الكل + حالة مرفوض
+  const res = await setAccess(env, new Request(req.url, {
+    method: "POST", headers: req.headers, body: JSON.stringify({ trackId: "all" }),
+  }), id, status === "approved" ? "grant" : "revoke");
+  if (status === "rejected" && res.status === 200)
+    await env.DB.prepare("UPDATE users SET status='rejected' WHERE id=?").bind(id).run();
+  return res;
 }
 
 // ---- Admin sign-in with Google via Firebase Auth ----
@@ -439,7 +537,7 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(env, req) });
     try {
       await ensureSchema(env);
-      if (path === "/api/health") return json(env, req, { ok: true, service: "noor-api", features: { studentApproval: true, adminStudents: true } });
+      if (path === "/api/health") return json(env, req, { ok: true, service: "noor-api", features: { studentApproval: true, adminStudents: true, studentAccess: true } });
       if (path === "/api/tracks" && req.method === "GET") return json(env, req, { tracks: TRACKS });
       if (path === "/api/auth/signup" && req.method === "POST") return signup(env, req);
       if (path === "/api/auth/login" && req.method === "POST") return login(env, req);
@@ -453,6 +551,15 @@ export default {
       if (videoToken && req.method === "POST") return streamToken(env, req, videoToken[1]);
 
       if (path === "/api/admin/students" && req.method === "GET") return listStudents(env, req, url);
+      const accessAction = path.match(/^\/api\/admin\/students\/([\w-]+)\/access$/);
+      if (accessAction && req.method === "POST") {
+        const b = await body(req);
+        if (!["grant", "revoke"].includes(b.action))
+          return fail(env, req, 400, "إجراء الوصول يجب أن يكون منحًا أو سحبًا.");
+        return setAccess(env, new Request(req.url, {
+          method: "POST", headers: req.headers, body: JSON.stringify(b),
+        }), accessAction[1], b.action);
+      }
       const studentAction = path.match(/^\/api\/admin\/students\/([\w-]+)\/(approve|reject)$/);
       if (studentAction && req.method === "POST")
         return setStudentStatus(env, req, studentAction[1], studentAction[2] === "approve" ? "approved" : "rejected");
@@ -465,23 +572,23 @@ export default {
 
       const user = await currentUser(env, req);
       if (!user) return fail(env, req, 401, "سجّل دخولك أولاً.");
-      if (path === "/api/auth/me" && req.method === "GET") return json(env, req, { user: publicUser(user) });
+      if (path === "/api/auth/me" && req.method === "GET") return json(env, req, { user: publicUser(await withAccess(env, user)) });
       if (path === "/api/auth/logout" && req.method === "POST") {
         const token = (req.headers.get("Authorization") || "").slice(7);
         await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha256(token)).run();
         return json(env, req, { ok: true });
       }
-      if ((user.status || "approved") !== "approved")
+      if ((user.status || "approved") === "rejected")
         return json(env, req, {
-          error: user.status === "rejected"
-            ? "لم تتم الموافقة على حسابك. تواصل مع إدارة الأكاديمية."
-            : "حسابك بانتظار موافقة إدارة الأكاديمية.",
-          accountStatus: user.status || "pending",
+          error: "لم تتم الموافقة على حسابك. تواصل مع إدارة الأكاديمية.",
+          accountStatus: "rejected",
         }, 403);
       if (path === "/api/me/dashboard" && req.method === "GET") return dashboard(env, req, user);
       if (path === "/api/enrollments" && req.method === "POST") {
         const b = await body(req);
         if (!TRACKS.some((t) => t.id === b.trackId)) return fail(env, req, 400, "اختر مساراً صحيحاً.");
+        if (user.role !== "admin" && !(await grantedTracks(env, user)).includes(b.trackId))
+          return fail(env, req, 403, "الدروس بانتظار منح الوصول من الإدارة.");
         await env.DB.prepare("INSERT OR IGNORE INTO enrollments(user_id,track_id,created_at) VALUES(?,?,?)")
           .bind(user.id, b.trackId, now()).run();
         return json(env, req, { ok: true, trackId: b.trackId }, 201);

@@ -15,9 +15,10 @@
       <a class="logo" href="dashboard.html"><img class="logo-icon" src="assets/logo-icon.png" alt="" width="44" height="44"><span class="logo-text">Noor Pro Academy</span></a>
       <h1>إدارة الأكاديمية</h1>
       <section class="admin-section" aria-labelledby="pendingTitle">
-        <h2 id="pendingTitle">طلبات الطلاب المعلّقة</h2>
-        <p class="subtitle">الطالب لا يدخل ولا يشاهد أي درس قبل موافقتك هنا.</p>
-        <div id="pendingStudents"><p class="track-empty">جارٍ تحميل الطلبات...</p></div>
+        <h2 id="pendingTitle">الطلاب وأهلية الوصول</h2>
+        <p class="subtitle">الطالب يسجل ويدخل حسابه، والدروس لا تفتح إلا بعد منحك أهلية الوصول لمساره. يمكنك سحبها في أي وقت.</p>
+        <div id="pendingStudents"><p class="track-empty">جارٍ تحميل الطلاب...</p></div>
+        <div id="accessAudit"></div>
         <div class="form-status" id="studentsStatus" role="status" aria-live="polite"></div>
       </section>
       <h2 class="admin-upload-title">رفع درس فيديو</h2>
@@ -86,31 +87,69 @@ function studentsStatus(type, message) {
 async function loadPendingStudents() {
   const box = $("pendingStudents");
   try {
-    const data = await api("/api/admin/students?status=pending");
+    const data = await api("/api/admin/students");
+    const tracks = data.tracks || [];
     if (!data.students.length) {
-      box.innerHTML = '<p class="track-empty">لا توجد طلبات معلّقة الآن.</p>';
-      return;
-    }
-    box.innerHTML = data.students.map((st) => `
+      box.innerHTML = '<p class="track-empty">لا يوجد طلاب مسجلون بعد.</p>';
+    } else {
+      box.innerHTML = data.students.map((st) => `
       <div class="student-row" data-id="${esc(st.id)}">
         <div class="student-info">
           <strong>${esc(st.name)}</strong>
           <span dir="ltr">${esc(st.email)}</span>
-          <small>${new Date(st.createdAt * 1000).toLocaleString("ar")}</small>
+          <small>المسار المختار: ${esc((tracks.find((t) => t.id === st.chosenTrackId) || {}).title || "—")}
+            · ${new Date(st.createdAt * 1000).toLocaleString("ar")}</small>
+          <small>${st.grantedTracks && st.grantedTracks.length
+            ? "أهلية الوصول: " + st.grantedTracks.map((id) =>
+                esc((tracks.find((t) => t.id === id) || {}).title || id)).join("، ")
+            : "بانتظار منح الوصول من الإدارة"}</small>
         </div>
         <div class="student-actions">
-          <button type="button" class="primary-btn approve-btn">موافقة</button>
-          <button type="button" class="secondary-btn reject-btn">رفض</button>
+          ${tracks.map((t) => {
+            const has = (st.grantedTracks || []).includes(t.id);
+            return `<button type="button" class="${has ? "secondary-btn" : "primary-btn"} access-btn"
+              data-track="${esc(t.id)}" data-action="${has ? "revoke" : "grant"}">
+              ${has ? "سحب" : "منح"} ${esc(t.title)}</button>`;
+          }).join("")}
         </div>
       </div>`).join("");
-    box.querySelectorAll(".student-row").forEach((row) => {
-      const act = async (action, btn) => {
-        row.querySelectorAll("button").forEach((b) => { b.disabled = true; });
-        try {
-          const res = await api(`/api/admin/students/${row.dataset.id}/${action}`,
-            { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-          studentsStatus("success", res.message || "تم.");
-          await loadPendingStudents();
+      box.querySelectorAll(".student-row").forEach((row) => {
+        row.querySelectorAll(".access-btn").forEach((btn) =>
+          btn.addEventListener("click", async () => {
+            row.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+            try {
+              const res = await api(`/api/admin/students/${row.dataset.id}/access`,
+                { method: "POST", headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ trackId: btn.dataset.track, action: btn.dataset.action }) });
+              studentsStatus("success", res.message || "تم.");
+              await loadPendingStudents();
+            } catch (err) {
+              studentsStatus("error", err.message);
+              row.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+            }
+          }));
+      });
+    }
+    const auditBox = $("accessAudit");
+    if (auditBox && data.audit && data.audit.length) {
+      auditBox.innerHTML = "<h3>سجل منح وسحب الوصول</h3>" + data.audit.slice(0, 20).map((a) =>
+        `<p class="track-empty">${a.action === "grant" ? "منح" : "سحب"} — ` +
+        `${esc((tracks.find((t) => t.id === a.trackId) || {}).title || a.trackId)} · ` +
+        `بواسطة ${esc(a.actorName)} · ${new Date(a.createdAt * 1000).toLocaleString("ar")}</p>`).join("");
+    }
+  } catch (err) {
+    const msg = err.status === 404
+      ? "نسخة الخادم المنشورة أقدم من صفحة الإدارة. انشر الخادم والواجهة معًا ثم حدّث الصفحة."
+      : err.status === 403
+        ? "حسابك الحالي ليس حساب إدارة، لذلك لا تظهر قائمة الطلاب."
+        : err.status === 401
+          ? "انتهت جلسة الدخول. سجّل دخولك بحساب الإدارة ثم حاول مرة أخرى."
+          : "تعذر تحميل الطلاب الآن. تحقق من الاتصال وحاول مرة أخرى.";
+    box.innerHTML = '<p class="track-empty">' + msg + '</p>';
+    studentsStatus("error", msg);
+  }
+}
+loadPendingStudents();
         } catch (err) {
           studentsStatus("error", err.message);
           row.querySelectorAll("button").forEach((b) => { b.disabled = false; });

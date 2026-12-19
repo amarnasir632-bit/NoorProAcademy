@@ -27,7 +27,7 @@ function setupPasswordToggle() {
 
 /* دخول الإدارة عبر Google/Firebase: يعمل فقط بعد وضع إعدادات Firebase في
    js/config.js وضبط FIREBASE_PROJECT_ID في الخادم. الخادم يقبل بريد
-   الإدارة الموثّق فقط؛ الطلاب يسجّلون بالبريد وينتظرون موافقة الإدارة. */
+   الإدارة الموثّق فقط؛ الطلاب يسجّلون ذاتيًا والدروس تُفتح بمنح الإدارة أهلية الوصول. */
 function setupGoogleButton() {
   const btn = $("googleBtn");
   if (!btn) return;
@@ -174,6 +174,7 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
     if (!$("email").checkValidity()) return fail("يرجى إدخال بريد إلكتروني صحيح.", $("email"));
     if (password.value.length < 8) return fail("يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.", password);
     if (password.value !== confirmPassword.value) return fail("كلمات المرور غير متطابقة.", confirmPassword);
+    if (!$("trackId").value) return fail("اختر مسارك التعليمي لإنشاء الحساب.", $("trackId"));
     if (!$("terms").checked) return fail("يرجى الموافقة على الشروط والأحكام للمتابعة.", $("terms"));
 
     const btn = form.querySelector(".auth-btn");
@@ -186,18 +187,14 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
           lastName: $("lastName").value.trim(),
           email: $("email").value.trim(),
           password: password.value,
+          trackId: $("trackId").value,
           adminCode: ($("adminCode") ? $("adminCode").value.trim() : "") || undefined,
           terms: true,
         }),
       });
-      if (data.pending) {
-        showStatus("success", data.message ||
-          "تم استلام طلبك. حسابك بانتظار موافقة إدارة الأكاديمية قبل الدخول ومشاهدة الدروس.");
-        btn.textContent = "بانتظار موافقة الإدارة";
-        return;
-      }
       saveSession(data.token);
-      showStatus("success", "تم إنشاء الحساب، جاري تحويلك إلى لوحة التحكم...");
+      showStatus("success", data.message ||
+        "تم إنشاء الحساب، جاري تحويلك إلى لوحة التحكم...");
       window.setTimeout(() => { window.location.href = "dashboard.html"; }, 400);
     } catch (err) {
       showStatus("error", err.message);
@@ -297,7 +294,7 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
             box.hidden = false;
             box.querySelector("p").textContent = me.user.status === "rejected"
               ? "لم تتم الموافقة على حسابك. تواصل مع إدارة الأكاديمية."
-              : "حسابك بانتظار موافقة إدارة الأكاديمية. لن تظهر الدروس ولن تتمكن من المشاهدة قبل الموافقة.";
+              : "الدروس بانتظار منح الوصول من الإدارة.";
           }
           const cards0 = $("trackCards");
           if (cards0) cards0.innerHTML = "";
@@ -330,17 +327,30 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
       stopPlayer();
       view.hidden = true;
       cards.hidden = false;
+      const granted = data.grantedTracks || [];
+      const pendingBox = $("pendingBox");
+      if (pendingBox && data.user.role !== "admin" && !granted.length) {
+        pendingBox.hidden = false;
+        pendingBox.querySelector("h3").textContent = "الدروس بانتظار منح الوصول من الإدارة";
+        pendingBox.querySelector("p").textContent =
+          "حسابك يعمل ويمكنك تصفح المسارات، وستفتح الدروس فور منحك أهلية الوصول من إدارة الأكاديمية.";
+      } else if (pendingBox) pendingBox.hidden = true;
       cards.innerHTML = data.tracks.map((t) => {
         const enrolled = data.enrolled.includes(t.id);
+        const hasAccess = granted.includes(t.id) || data.user.role === "admin";
         const count = data.videos.filter((v) => v.track_id === t.id).length;
         return `<div class="card"><div class="card-badge">${esc(t.badge)}</div>
-          <h3>${esc(t.title)}</h3>
-          <p>${enrolled
-            ? (count ? `${count} ${count === 1 ? "درس متاح" : "دروس متاحة"} في هذا المسار.` : "لا توجد دروس مرفوعة بعد في هذا المسار.")
-            : "سجّل في المسار لمشاهدة دروسه."}</p>
-          ${enrolled
-            ? `<button type="button" class="card-link open-track-btn" data-track="${esc(t.id)}">ادخل المسار ←</button>`
-            : `<button type="button" class="card-link enroll-btn" data-track="${esc(t.id)}">سجّل في المسار ←</button>`}
+          <h3>${esc(t.title)}${t.chosen ? " — مسارك المختار" : ""}</h3>
+          <p>${!hasAccess
+            ? "الدروس بانتظار منح الوصول من الإدارة."
+            : enrolled
+              ? (count ? `${count} ${count === 1 ? "درس متاح" : "دروس متاحة"} في هذا المسار.` : "لا توجد دروس مرفوعة بعد في هذا المسار.")
+              : "لديك أهلية وصول. سجّل في المسار لمشاهدة دروسه."}</p>
+          ${!hasAccess
+            ? `<span class="card-link" aria-disabled="true">مقفول حتى منح الوصول</span>`
+            : enrolled
+              ? `<button type="button" class="card-link open-track-btn" data-track="${esc(t.id)}">ادخل المسار ←</button>`
+              : `<button type="button" class="card-link enroll-btn" data-track="${esc(t.id)}">سجّل في المسار ←</button>`}
         </div>`;
       }).join("");
 

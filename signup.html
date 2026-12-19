@@ -18,7 +18,7 @@
     <div class="form-container">
       <a class="logo" href="index.html" aria-label="Noor Pro Academy - الرئيسية"><img class="logo-icon" src="assets/logo-icon.png" alt="" width="44" height="44"><span class="logo-text">Noor Pro Academy</span></a>
       <h1>أنشئ حسابك الآن</h1>
-      <p class="subtitle">سجّل طلبك، وسيبدأ حسابك بعد موافقة إدارة الأكاديمية.</p>
+      <p class="subtitle">أنشئ حسابك واختر مسارك، وتفتح الدروس بعد منح الإدارة أهلية الوصول.</p>
 
       <form id="signupForm" novalidate>
         <div class="row">
@@ -53,6 +53,16 @@
           <label for="confirmPassword">تأكيد كلمة المرور</label>
           <input type="password" id="confirmPassword" name="confirmPassword" placeholder="أعد كتابة كلمة المرور" autocomplete="new-password" required>
           <span id="matchMsg" aria-live="polite"></span>
+        </div>
+
+        <div class="input-group">
+          <label for="trackId">مسارك التعليمي</label>
+          <select id="trackId" name="trackId" required>
+            <option value="">اختر مسارك...</option>
+            <option value="english">اللغة الإنجليزية</option>
+            <option value="arabic">اللغة العربية</option>
+            <option value="computer">الحاسوب</option>
+          </select>
         </div>
 
         <div class="input-group">

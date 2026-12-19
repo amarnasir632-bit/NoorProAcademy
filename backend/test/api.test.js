@@ -69,22 +69,37 @@ test("range parsing", () => {
   assert.equal(parseRange("", 10), null);
 });
 
-test("full flow: pending signup, admin approval, enroll, admin R2 upload, stream", async () => {
+test("full flow: self signup with track, locked lessons, grant, enroll, upload, stream, revoke", async () => {
   const env = makeEnv();
   // student signup + duplicate + wrong login
+  // بلا اختيار مسار يُرفض التسجيل
   let r = await worker.fetch(post("/api/auth/signup",
     { firstName: "أحمد", lastName: "محمد", email: "a@b.com", password: "password1", terms: true }), env);
+  assert.equal(r.status, 400);
+  r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "أحمد", lastName: "محمد", email: "a@b.com", password: "password1", terms: true, trackId: "english" }), env);
   assert.equal(r.status, 201);
   const pendingBody = await r.json();
-  assert.equal(pendingBody.pending, true);
+  assert.equal(pendingBody.awaitingAccess, true);
   assert.equal(pendingBody.user.status, "pending");
-  assert.equal(pendingBody.token, undefined);
-  // pending student cannot log in before approval
-  r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "password1" }), env);
+  assert.equal(pendingBody.user.chosenTrackId, "english");
+  assert.deepEqual(pendingBody.user.grantedTracks, []);
+  assert.ok(pendingBody.token); // الحساب يعمل ويدخل فورًا
+  const earlyStudent = pendingBody.token;
+  // يدخل اللوحة ويرى المسارات، لكن لا دروس ولا تسجيل في مسار قبل المنح
+  r = await worker.fetch(req("/api/me/dashboard", { headers: { Authorization: "Bearer " + earlyStudent } }), env);
+  assert.equal(r.status, 200);
+  const earlyDash = await r.json();
+  assert.deepEqual(earlyDash.grantedTracks, []);
+  assert.equal(earlyDash.videos.length, 0);
+  assert.equal(earlyDash.tracks.find((t) => t.id === "english").chosen, true);
+  r = await worker.fetch(post("/api/enrollments", { trackId: "english" }, earlyStudent), env);
   assert.equal(r.status, 403);
-  assert.equal((await r.json()).accountStatus, "pending");
+  // والدخول بكلمة المرور يعمل أيضًا قبل المنح
+  r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "password1" }), env);
+  assert.equal(r.status, 200);
   r = await worker.fetch(post("/api/auth/signup",
-    { firstName: "أحمد", lastName: "محمد", email: "a@b.com", password: "password1", terms: true }), env);
+    { firstName: "أحمد", lastName: "محمد", email: "a@b.com", password: "password1", terms: true, trackId: "english" }), env);
   assert.equal(r.status, 409);
   r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "wrong-pass" }), env);
   assert.equal(r.status, 401);
@@ -103,16 +118,20 @@ test("full flow: pending signup, admin approval, enroll, admin R2 upload, stream
   const adminBody = await r.json();
   assert.equal(adminBody.user.role, "admin");
   const admin = adminBody.token;
-  // admin sees the pending student and approves; only then can he log in
-  r = await worker.fetch(req("/api/admin/students?status=pending",
+  // الإدارة ترى الطالب بلا أهلية وتمنحه مساره المختار فقط
+  r = await worker.fetch(req("/api/admin/students",
     { headers: { Authorization: "Bearer " + admin } }), env);
   assert.equal(r.status, 200);
   const pending = (await r.json()).students;
   assert.equal(pending.length, 1);
   assert.equal(pending[0].email, "a@b.com");
-  r = await worker.fetch(post(`/api/admin/students/${pending[0].id}/approve`, {}, admin), env);
+  assert.deepEqual(pending[0].grantedTracks, []);
+  r = await worker.fetch(post(`/api/admin/students/${pending[0].id}/access`,
+    { trackId: "english", action: "grant" }, admin), env);
   assert.equal(r.status, 200);
-  assert.equal((await r.json()).user.status, "approved");
+  const grantBody = await r.json();
+  assert.equal(grantBody.user.status, "approved");
+  assert.deepEqual(grantBody.grantedTracks, ["english"]);
   r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "password1" }), env);
   assert.equal(r.status, 200);
   const student = (await r.json()).token;
@@ -155,16 +174,25 @@ test("full flow: pending signup, admin approval, enroll, admin R2 upload, stream
   assert.equal(r.status, 206);
   assert.equal(r.headers.get("Content-Range"), "bytes 5-9/20");
   assert.equal(await r.text(), "56789");
-  // rejecting afterwards blocks the existing session and new stream tokens
-  r = await worker.fetch(post(`/api/admin/students/${pending[0].id}/reject`, {}, admin), env);
+  // سحب الأهلية يقفل الدروس ورابط البث القائم، والحساب نفسه يبقى يعمل
+  r = await worker.fetch(post(`/api/admin/students/${pending[0].id}/access`,
+    { trackId: "english", action: "revoke" }, admin), env);
   assert.equal(r.status, 200);
+  assert.deepEqual((await r.json()).grantedTracks, []);
   r = await worker.fetch(req("/api/me/dashboard", { headers: { Authorization: "Bearer " + student } }), env);
-  assert.equal(r.status, 403);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).videos.length, 0);
   r = await worker.fetch(post(`/api/videos/${videoId}/stream-token`, {}, student), env);
   assert.equal(r.status, 403);
+  r = await worker.fetch(req(url), env);
+  assert.equal(r.status, 401); // رابط البث السابق مات مع السحب
   r = await worker.fetch(post("/api/auth/login", { email: "a@b.com", password: "password1" }), env);
-  assert.equal(r.status, 403);
-  assert.equal((await r.json()).accountStatus, "rejected");
+  assert.equal(r.status, 200);
+  // سجل التدقيق: منح ثم سحب، بفاعل ووقت
+  r = await worker.fetch(req("/api/admin/students", { headers: { Authorization: "Bearer " + admin } }), env);
+  const audit = (await r.json()).audit;
+  assert.deepEqual(audit.map((a) => a.action), ["revoke", "grant"]);
+  assert.ok(audit.every((a) => a.trackId === "english" && a.actorName && a.createdAt));
   // logout kills session
   await worker.fetch(post("/api/auth/logout", {}, student), env);
   r = await worker.fetch(req("/api/auth/me", { headers: { Authorization: "Bearer " + student } }), env);
@@ -183,7 +211,7 @@ test("admin signup fails closed without secret; login never auto-promotes", asyn
   // pre-existing student row that somehow holds the admin email stays student on login
   const env2 = makeEnv();
   r = await worker.fetch(post("/api/auth/signup",
-    { firstName: "طالب", lastName: "عادي", email: "s@b.com", password: "password1", terms: true }), env2);
+    { firstName: "طالب", lastName: "عادي", email: "s@b.com", password: "password1", terms: true, trackId: "arabic" }), env2);
   assert.equal(r.status, 201);
   env2._db.prepare("UPDATE users SET email='info@alwarithtech.com', status='approved'").run();
   r = await worker.fetch(post("/api/auth/login",
@@ -234,12 +262,12 @@ test("google admin login: fail-closed unconfigured; verified admin email links v
   } finally { globalThis.fetch = realFetch; }
 });
 
-test("pending student with a session still cannot enroll, dashboard or watch", async () => {
+test("student without eligibility enters dashboard but cannot enroll or watch", async () => {
   const env = makeEnv();
   let r = await worker.fetch(post("/api/auth/signup",
-    { firstName: "طالب", lastName: "معلق", email: "p@b.com", password: "password1", terms: true }), env);
+    { firstName: "طالب", lastName: "معلق", email: "p@b.com", password: "password1", terms: true, trackId: "computer" }), env);
   assert.equal(r.status, 201);
-  assert.equal((await r.json()).pending, true);
+  assert.equal((await r.json()).awaitingAccess, true);
   // حتى لو وُجدت جلسة قديمة/مسرّبة، البوابة خادمية
   const { createHash } = await import("node:crypto");
   const token = "pending-session-token";
@@ -248,12 +276,14 @@ test("pending student with a session still cannot enroll, dashboard or watch", a
     .run(createHash("sha256").update(token).digest("hex"), user.id,
       Math.floor(Date.now() / 1000) + 3600, Math.floor(Date.now() / 1000));
   r = await worker.fetch(req("/api/me/dashboard", { headers: { Authorization: "Bearer " + token } }), env);
-  assert.equal(r.status, 403);
-  assert.equal((await r.json()).accountStatus, "pending");
+  assert.equal(r.status, 200);
+  const dash2 = await r.json();
+  assert.deepEqual(dash2.grantedTracks, []);
+  assert.equal(dash2.videos.length, 0);
   r = await worker.fetch(post("/api/enrollments", { trackId: "english" }, token), env);
   assert.equal(r.status, 403);
   r = await worker.fetch(post("/api/videos/any-id/stream-token", {}, token), env);
   assert.equal(r.status, 404); // لا فيديو أصلًا؛ ومع فيديو حقيقي canWatch ترفض المعلّق
   r = await worker.fetch(req("/api/health"), env);
-  assert.equal((await r.json()).features.studentApproval, true);
+  assert.equal((await r.json()).features.studentAccess, true);
 });
