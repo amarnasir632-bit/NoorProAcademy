@@ -138,7 +138,7 @@ footer p{color:#c4e5df;font-size:14px}
 }
 
 /* الوضع الليلي (للصفحة الرئيسية فقط) */
-.dark .page-home{--paper:#101b1b;--ink:#e8f3f1;--muted:#b2c4c0;background:#101b1b;color:#e8f3f1}
+.dark .page-home,.dark .page-tracks{--paper:#101b1b;--ink:#e8f3f1;--muted:#b2c4c0;background:#101b1b;color:#e8f3f1}
 .dark header,.dark .card,.dark .theme-btn,.dark .nav-links{background-color:#172827;color:#e8f3f1}
 .dark .nav-links a{color:#d7e8e4}
 .dark .hero{background:linear-gradient(120deg,#183c37,#142321)}
@@ -341,3 +341,18 @@ footer p{color:#c4e5df;font-size:14px}
 .lesson-nav button:disabled{opacity:.45;cursor:default}
 .dark .now-playing{color:#e8f3f1}
 @media(max-width:860px){.player-frame{border-radius:12px;max-height:62vh}.now-playing{font-size:18px}}
+
+/* حماية محتوى خفيفة: علامة مائية باسم الطالب تتحرك فوق المشغل */
+.player-frame{position:relative}
+.watermark{position:absolute;z-index:2;pointer-events:none;color:rgba(255,255,255,.55);
+  font-size:13px;font-weight:700;text-shadow:0 1px 3px rgba(0,0,0,.8);
+  padding:4px 8px;transition:top 1.2s ease,left 1.2s ease,right 1.2s ease,bottom 1.2s ease;
+  max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.draft-note{display:inline-block;margin-top:10px;padding:4px 14px;border:1px dashed var(--main);border-radius:999px;color:var(--main);font-weight:700;font-size:14px}
+.track-details .card h2{font-size:21px;margin-bottom:8px}
+.track-details .card h3{font-size:16px;margin:16px 0 8px;color:#123d38}
+.curriculum{list-style:none;padding:0;margin:0;display:grid;gap:8px;color:var(--muted)}
+.curriculum strong{color:#123d38}
+.testimonials{margin-top:60px}
+
+.dark .track-details .card h3,.dark .curriculum strong{color:#e8f3f1}

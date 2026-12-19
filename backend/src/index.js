@@ -8,7 +8,10 @@ const TRACKS = [
   { id: "computer", title: "الحاسوب", badge: "IT" },
 ];
 const SESSION_DAYS = 30;
-const STREAM_TOKEN_HOURS = 2;
+// حماية محتوى خفيفة (قبل التشفير الكامل لاحقًا): رابط بث قصير العمر
+// مربوط بحساب الطالب وجلسته وبصمة جهازه/شبكته، يُجدَّد أثناء المشاهدة.
+const STREAM_TOKEN_MINUTES = 10;
+const MAX_STUDENT_SESSIONS = 2; // جهازان لكل طالب: هاتف + حاسوب مثلًا
 const MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024; // 2GB ceiling; R2 multipart handles it in parts
 const VIDEO_TYPES = { "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov" };
 
@@ -86,6 +89,10 @@ function ensureSchema(env) {
            id TEXT PRIMARY KEY, user_id TEXT NOT NULL, track_id TEXT NOT NULL,
            action TEXT NOT NULL, actor_id TEXT, created_at INTEGER NOT NULL)`,
         "CREATE INDEX IF NOT EXISTS idx_access_audit_user ON access_audit(user_id, created_at)",
+        "ALTER TABLE sessions ADD COLUMN device_key TEXT",
+        "ALTER TABLE sessions ADD COLUMN last_seen_at INTEGER",
+        "ALTER TABLE stream_tokens ADD COLUMN session_hash TEXT",
+        "ALTER TABLE stream_tokens ADD COLUMN client_hash TEXT",
       ]) {
         try { await env.DB.prepare(ddl).run(); }
         catch (e) { if (!/duplicate column|already exists/i.test(String(e && e.message || e))) throw e; }
@@ -109,7 +116,8 @@ async function currentUser(env, req) {
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!token) return null;
   const row = await env.DB.prepare(
-    `SELECT u.id,u.first_name,u.last_name,u.email,u.role,u.status,u.chosen_track_id FROM sessions s
+    `SELECT u.id,u.first_name,u.last_name,u.email,u.role,u.status,u.chosen_track_id,
+            s.token_hash AS session_hash FROM sessions s
      JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`)
     .bind(await sha256(token), now()).first();
   return row || null;
@@ -129,12 +137,40 @@ async function grantedTracks(env, user) {
   return rows.map((r) => r.track_id);
 }
 const withAccess = async (env, user) => ({ ...user, grantedTracks: await grantedTracks(env, user) });
-async function newSession(env, userId) {
+// بصمة العميل: عنوان الشبكة + متصفح الجهاز. رابط البث مربوط بها، فإذا
+// شُورك الرابط لجهاز/شبكة أخرى لا يعمل. shortcut: طالبان خلف نفس الشبكة
+// وبنفس المتصفح قد يتطابقان؛ التشفير الكامل لاحقًا يغلق هذه الثغرة.
+async function clientHash(req) {
+  const ip = req.headers.get("CF-Connecting-IP") ||
+    (req.headers.get("X-Forwarded-For") || "").split(",")[0].trim();
+  return sha256(ip + "|" + (req.headers.get("User-Agent") || ""));
+}
+// مفتاح الجهاز لحد الجلسات: معرّف جهاز ثابت من المتصفح إن وُجد، وإلا البصمة.
+// إعادة الدخول من نفس الجهاز تستبدل جلسته القديمة ولا تُحسب جهازًا جديدًا.
+async function deviceKey(req, deviceId) {
+  const id = String(deviceId || "").trim().slice(0, 80);
+  return id ? sha256("dev:" + id) : sha256("fp:" + await clientHash(req));
+}
+// يرجع رمز الجلسة، أو null إذا تجاوز الطالب حد الجلسات المتزامنة.
+async function newSession(env, userId, req, deviceId, role) {
+  const key = req ? await deviceKey(req, deviceId) : null;
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND expires_at<=?")
+    .bind(userId, now()).run();
+  if (key) await env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND device_key=?")
+    .bind(userId, key).run();
+  if (role === "student") {
+    const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id=?")
+      .bind(userId).first();
+    if (row && row.n >= MAX_STUDENT_SESSIONS) return null;
+  }
   const token = hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
-  await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)")
-    .bind(await sha256(token), userId, now() + SESSION_DAYS * 86400, now()).run();
+  await env.DB.prepare(
+    "INSERT INTO sessions(token_hash,user_id,expires_at,created_at,device_key,last_seen_at) VALUES(?,?,?,?,?,?)")
+    .bind(await sha256(token), userId, now() + SESSION_DAYS * 86400, now(), key, now()).run();
   return token;
 }
+const SESSION_LIMIT_MSG =
+  "حسابك مسجّل الدخول على جهازين بالفعل. سجّل الخروج من أحد الجهازين ثم حاول مرة أخرى، أو تواصل مع إدارة الأكاديمية.";
 const isAdminEmail = (env, email) =>
   (env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).includes(email);
 
@@ -179,7 +215,7 @@ async function signup(env, req) {
     chosen_track_id: role === "student" ? trackId : null, grantedTracks: [] };
   // مبدأ الإسناد: الحساب يعمل ويدخل فورًا، والدروس مقفولة حتى تمنح الإدارة الأهلية
   return json(env, req, {
-    token: await newSession(env, id), user: publicUser(user),
+    token: await newSession(env, id, req, b.deviceId, role), user: publicUser(user),
     ...(status === "pending" ? { awaitingAccess: true,
       message: "تم إنشاء حسابك. الدروس بانتظار منح الوصول من الإدارة." } : {}),
   }, 201);
@@ -201,7 +237,9 @@ async function login(env, req) {
       error: "لم تتم الموافقة على حسابك. تواصل مع إدارة الأكاديمية.",
       accountStatus: "rejected",
     }, 403);
-  return json(env, req, { token: await newSession(env, u.id), user: publicUser(await withAccess(env, u)) });
+  const token = await newSession(env, u.id, req, b.deviceId, u.role);
+  if (!token) return fail(env, req, 403, SESSION_LIMIT_MSG);
+  return json(env, req, { token, user: publicUser(await withAccess(env, u)) });
 }
 
 async function dashboard(env, req, user) {
@@ -351,9 +389,40 @@ async function streamToken(env, req, id) {
   if (!(await canWatch(env, user, video)))
     return fail(env, req, 403, "الدروس بانتظار منح الوصول من الإدارة. إن مُنحت الوصول سجّل في المسار أولاً.");
   const token = hex(crypto.getRandomValues(new Uint8Array(24)).buffer);
-  await env.DB.prepare("INSERT INTO stream_tokens(token_hash,video_id,user_id,expires_at) VALUES(?,?,?,?)")
-    .bind(await sha256(token), id, user.id, now() + STREAM_TOKEN_HOURS * 3600).run();
-  return json(env, req, { url: `/api/videos/${id}/stream?t=${token}`, title: video.title });
+  await env.DB.prepare(
+    "INSERT INTO stream_tokens(token_hash,video_id,user_id,expires_at,session_hash,client_hash) VALUES(?,?,?,?,?,?)")
+    .bind(await sha256(token), id, user.id, now() + STREAM_TOKEN_MINUTES * 60,
+      user.session_hash, await clientHash(req)).run();
+  return json(env, req, {
+    url: `/api/videos/${id}/stream?t=${token}`, title: video.title,
+    expiresInSeconds: STREAM_TOKEN_MINUTES * 60,
+    watermark: `${user.first_name} ${user.last_name} • ${user.email}`.trim(),
+  });
+}
+
+// تجديد رابط البث أثناء المشاهدة: الطالب الشرعي المسجّل فقط، ولرابطه هو،
+// فيمتد عمره دون تبديل مصدر الفيديو أو انقطاع الدرس، وتُحدَّث بصمة الشبكة
+// إن تغيّر عنوانه أثناء المشاهدة. رابط منتهٍ منذ زمن لا يُبعث من جديد.
+async function renewStreamToken(env, req, id) {
+  const user = await currentUser(env, req);
+  if (!user) return fail(env, req, 401, "سجّل دخولك أولاً.");
+  const b = await body(req);
+  const t = String(b.t || "");
+  if (!t) return fail(env, req, 400, "رابط المشاهدة ناقص. حدّث الصفحة.");
+  const row = await env.DB.prepare(
+    "SELECT video_id,user_id,session_hash,expires_at FROM stream_tokens WHERE token_hash=?")
+    .bind(await sha256(t)).first();
+  if (!row || row.video_id !== id || row.user_id !== user.id || row.session_hash !== user.session_hash)
+    return fail(env, req, 403, "رابط المشاهدة هذا ليس لحسابك أو جلستك. حدّث الصفحة.");
+  if (row.expires_at <= now() - STREAM_TOKEN_MINUTES * 60)
+    return fail(env, req, 401, "رابط المشاهدة منتهي. حدّث الصفحة.");
+  const video = await env.DB.prepare("SELECT * FROM videos WHERE id=? AND status='ready'").bind(id).first();
+  if (!video) return fail(env, req, 404, "الفيديو غير موجود.");
+  if (!(await canWatch(env, user, video)))
+    return fail(env, req, 403, "الدروس بانتظار منح الوصول من الإدارة.");
+  await env.DB.prepare("UPDATE stream_tokens SET expires_at=?,client_hash=? WHERE token_hash=?")
+    .bind(now() + STREAM_TOKEN_MINUTES * 60, await clientHash(req), await sha256(t)).run();
+  return json(env, req, { ok: true, expiresInSeconds: STREAM_TOKEN_MINUTES * 60 });
 }
 
 export function parseRange(header, size) {
@@ -369,13 +438,19 @@ export function parseRange(header, size) {
 async function stream(env, req, url, id) {
   const t = url.searchParams.get("t") || "";
   const row = t && await env.DB.prepare(
-    `SELECT st.video_id FROM stream_tokens st JOIN users u ON u.id=st.user_id
+    `SELECT st.video_id,st.client_hash FROM stream_tokens st JOIN users u ON u.id=st.user_id
      JOIN videos v ON v.id=st.video_id
+     JOIN sessions s ON s.token_hash=st.session_hash AND s.user_id=st.user_id AND s.expires_at>?
      WHERE st.token_hash=? AND st.expires_at>? AND COALESCE(u.status,'approved')<>'rejected'
        AND (u.role='admin' OR EXISTS (SELECT 1 FROM access_grants g
          WHERE g.user_id=u.id AND g.track_id=v.track_id AND g.revoked_at IS NULL))`)
-    .bind(await sha256(t), now()).first();
-  if (!row || row.video_id !== id) return fail(env, req, 401, "رابط المشاهدة منتهي أو لم تعد لديك أهلية وصول. حدّث الصفحة.");
+    .bind(now(), await sha256(t), now()).first();
+  // الرابط مربوط بجلسة صاحبه وبصمة جهازه/شبكته: مشاركته خارجها لا تعمل،
+  // وتسجيل الخروج أو استبدال الجلسة يقتله فورًا. الروابط القديمة بلا بصمة
+  // (قبل هذه الحماية) تنتهي وحدها خلال عمرها القصير ولا تُجدَّد.
+  if (!row || row.video_id !== id ||
+      (row.client_hash && row.client_hash !== await clientHash(req)))
+    return fail(env, req, 401, "رابط المشاهدة منتهي أو لم تعد لديك أهلية وصول. حدّث الصفحة.");
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=? AND status='ready'").bind(id).first();
   if (!video) return fail(env, req, 404, "الفيديو غير موجود.");
   const range = parseRange(req.headers.get("Range"), video.size_bytes);
@@ -547,7 +622,7 @@ async function googleAdminLogin(env, req) {
       .bind(claims.sub, user.id).run();
     user = { ...user, google_sub: claims.sub, status: "approved" };
   }
-  return json(env, req, { token: await newSession(env, user.id), user: publicUser(user) });
+  return json(env, req, { token: await newSession(env, user.id, req, b.deviceId, user.role), user: publicUser(user) });
 }
 
 export default {
@@ -557,7 +632,7 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(env, req) });
     try {
       await ensureSchema(env);
-      if (path === "/api/health") return json(env, req, { ok: true, service: "noor-api", features: { studentApproval: true, adminStudents: true, studentAccess: true } });
+      if (path === "/api/health") return json(env, req, { ok: true, service: "noor-api", features: { studentApproval: true, adminStudents: true, studentAccess: true, contentProtection: true } });
       if (path === "/api/tracks" && req.method === "GET") return json(env, req, { tracks: TRACKS });
       if (path === "/api/auth/signup" && req.method === "POST") return signup(env, req);
       if (path === "/api/auth/login" && req.method === "POST") return login(env, req);
@@ -569,6 +644,8 @@ export default {
       if (videoStream && req.method === "GET") return stream(env, req, url, videoStream[1]);
       const videoToken = path.match(/^\/api\/videos\/([\w-]+)\/stream-token$/);
       if (videoToken && req.method === "POST") return streamToken(env, req, videoToken[1]);
+      const videoRenew = path.match(/^\/api\/videos\/([\w-]+)\/stream-token\/renew$/);
+      if (videoRenew && req.method === "POST") return renewStreamToken(env, req, videoRenew[1]);
 
       if (path === "/api/admin/students" && req.method === "GET") return listStudents(env, req, url);
       const accessAction = path.match(/^\/api\/admin\/students\/([\w-]+)\/access$/);

@@ -17,7 +17,9 @@ CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id),
   expires_at INTEGER NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  device_key TEXT,
+  last_seen_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS enrollments (
   user_id TEXT NOT NULL REFERENCES users(id),
@@ -40,7 +42,9 @@ CREATE TABLE IF NOT EXISTS stream_tokens (
   token_hash TEXT PRIMARY KEY,
   video_id TEXT NOT NULL REFERENCES videos(id),
   user_id TEXT NOT NULL REFERENCES users(id),
-  expires_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL,
+  session_hash TEXT,
+  client_hash TEXT
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;

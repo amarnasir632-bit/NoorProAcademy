@@ -333,3 +333,125 @@ test("admin lessons list and delete: admin succeeds, student refused", async () 
   assert.equal(r.status, 404);
   assert.match((await r.json()).error, /غير موجود/);
 });
+
+test("content protection: session/device-bound short stream link, renew, session limit", async () => {
+  const env = makeEnv();
+  const UA1 = { "User-Agent": "PhoneA", "CF-Connecting-IP": "1.2.3.4" };
+  const UA2 = { "User-Agent": "OtherDevice", "CF-Connecting-IP": "5.6.7.8" };
+  const signup = async (email, extra = {}) => {
+    const r = await worker.fetch(req("/api/auth/signup", {
+      method: "POST", headers: UA1,
+      body: JSON.stringify({ firstName: "طالب", lastName: "حماية", email,
+        password: "password1", terms: true, trackId: "english", ...extra }),
+    }), env);
+    assert.equal(r.status, 201);
+    return r.json();
+  };
+  const adminR = await worker.fetch(post("/api/auth/signup", {
+    firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com",
+    password: "password1", terms: true, adminCode: "test-admin-secret-code-123",
+  }), env);
+  const admin = (await adminR.json()).token;
+  const a = await signup("a-protect@b.com", { deviceId: "device-a1" });
+  const b = await signup("b-protect@b.com", { deviceId: "device-b1" });
+  for (const u of [a.user, b.user]) {
+    const r = await worker.fetch(post(`/api/admin/students/${u.id}/access`,
+      { trackId: "english", action: "grant" }, admin), env);
+    assert.equal(r.status, 200);
+  }
+  for (const u of [a, b]) {
+    const r = await worker.fetch(req("/api/enrollments", {
+      method: "POST", headers: { ...UA1, Authorization: "Bearer " + u.token },
+      body: JSON.stringify({ trackId: "english" }),
+    }), env);
+    assert.equal(r.status, 201);
+  }
+  env._db.prepare(
+    `INSERT INTO videos(id,title,track_id,r2_key,content_type,size_bytes,status,uploaded_by,created_at)
+     VALUES(?,?,?,?,?,?,?,?,?)`)
+    .run("vid-protect", "درس محمي", "english", "videos/vid-protect.mp4", "video/mp4", 4, "ready",
+      env._db.prepare("SELECT id FROM users WHERE role='admin'").get().id, 1);
+  env._store.set("videos/vid-protect.mp4", Buffer.from("data"));
+
+  // الممنوح يحصل على رابط قصير وعلامة مائية باسمه وبريده
+  let r = await worker.fetch(req("/api/videos/vid-protect/stream-token", {
+    method: "POST", headers: { ...UA1, Authorization: "Bearer " + a.token }, body: "{}",
+  }), env);
+  assert.equal(r.status, 200);
+  const issued = await r.json();
+  assert.equal(issued.expiresInSeconds, 600);
+  assert.match(issued.watermark, /a-protect@b\.com/);
+  const url = issued.url;
+  const t = new URL("https://api.test" + url).searchParams.get("t");
+
+  // نفس الجهاز/الشبكة: يعمل. جهاز آخر أو شبكة أخرى أو بلا رابط: يُرفض
+  r = await worker.fetch(req(url, { headers: UA1 }), env);
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), "data");
+  r = await worker.fetch(req(url, { headers: UA2 }), env);
+  assert.equal(r.status, 401);
+  r = await worker.fetch(req(url, { headers: { "User-Agent": "PhoneA", "CF-Connecting-IP": "9.9.9.9" } }), env);
+  assert.equal(r.status, 401);
+  r = await worker.fetch(req("/api/videos/vid-protect/stream", { headers: UA1 }), env);
+  assert.equal(r.status, 401);
+
+  // طالب آخر لا يجدّد رابط غيره، وصاحبه يجدّده فيمتد عمره
+  r = await worker.fetch(req("/api/videos/vid-protect/stream-token/renew", {
+    method: "POST", headers: { ...UA1, Authorization: "Bearer " + b.token },
+    body: JSON.stringify({ t }),
+  }), env);
+  assert.equal(r.status, 403);
+  env._db.prepare("UPDATE stream_tokens SET expires_at=?")
+    .run(Math.floor(Date.now() / 1000) + 60);
+  r = await worker.fetch(req("/api/videos/vid-protect/stream-token/renew", {
+    method: "POST", headers: { ...UA1, Authorization: "Bearer " + a.token },
+    body: JSON.stringify({ t }),
+  }), env);
+  assert.equal(r.status, 200);
+  const exp = env._db.prepare("SELECT expires_at FROM stream_tokens").get().expires_at;
+  assert.ok(exp > Math.floor(Date.now() / 1000) + 500);
+
+  // الرابط المنتهي يُرفض، ولا يُبعث بالتجديد بعد موته بزمن
+  env._db.prepare("UPDATE stream_tokens SET expires_at=?")
+    .run(Math.floor(Date.now() / 1000) - 3600);
+  r = await worker.fetch(req(url, { headers: UA1 }), env);
+  assert.equal(r.status, 401);
+  r = await worker.fetch(req("/api/videos/vid-protect/stream-token/renew", {
+    method: "POST", headers: { ...UA1, Authorization: "Bearer " + a.token },
+    body: JSON.stringify({ t }),
+  }), env);
+  assert.equal(r.status, 401);
+
+  // رابط جديد ثم سحب الأهلية: لا مشاهدة
+  r = await worker.fetch(req("/api/videos/vid-protect/stream-token", {
+    method: "POST", headers: { ...UA1, Authorization: "Bearer " + a.token }, body: "{}",
+  }), env);
+  const url2 = (await r.json()).url;
+  r = await worker.fetch(post(`/api/admin/students/${a.user.id}/access`,
+    { trackId: "english", action: "revoke" }, admin), env);
+  assert.equal(r.status, 200);
+  r = await worker.fetch(req(url2, { headers: UA1 }), env);
+  assert.equal(r.status, 401);
+  r = await worker.fetch(req("/api/videos/vid-protect/stream-token", {
+    method: "POST", headers: { ...UA1, Authorization: "Bearer " + a.token }, body: "{}",
+  }), env);
+  assert.equal(r.status, 403);
+
+  // حد الجلسات: جهازان يعملان، الثالث يُرفض برسالة عربية، وإعادة الدخول
+  // من جهاز معروف لا تُقفل، وبعد خروج جهاز يدخل الثالث
+  const login = (deviceId) => worker.fetch(req("/api/auth/login", {
+    method: "POST", headers: UA1,
+    body: JSON.stringify({ email: "b-protect@b.com", password: "password1", deviceId }),
+  }), env);
+  r = await login("device-b2"); assert.equal(r.status, 200);
+  const b2 = (await r.json()).token;
+  r = await login("device-b3");
+  assert.equal(r.status, 403);
+  assert.match((await r.json()).error, /جهازين/);
+  r = await login("device-b1"); assert.equal(r.status, 200); // جهازه المعتاد
+  await worker.fetch(post("/api/auth/logout", {}, b2), env);
+  r = await login("device-b3"); assert.equal(r.status, 200);
+
+  r = await worker.fetch(req("/api/health"), env);
+  assert.equal((await r.json()).features.contentProtection, true);
+});

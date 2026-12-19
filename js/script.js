@@ -47,7 +47,7 @@ function setupGoogleButton() {
       const cred = await signInWithPopup(auth, new GoogleAuthProvider());
       const idToken = await cred.user.getIdToken();
       const data = await api("/api/auth/google-admin", {
-        method: "POST", body: JSON.stringify({ idToken }),
+        method: "POST", body: JSON.stringify({ idToken, deviceId: deviceId() }),
       });
       saveSession(data.token);
       showStatus("success", "تم دخول الإدارة عبر Google، جاري تحويلك...");
@@ -85,6 +85,18 @@ async function api(path, opts = {}) {
   return data;
 }
 const saveSession = (token) => { try { localStorage.setItem(SESSION_KEY, token); } catch (e) {} };
+/* معرّف جهاز ثابت لهذا المتصفح: حد الجلسات يحسب الأجهزة لا مرات الدخول،
+   فإعادة الدخول من نفس الجهاز لا تقفل الطالب. */
+const deviceId = () => {
+  try {
+    let id = localStorage.getItem("noorDeviceId");
+    if (!id) {
+      id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
+      localStorage.setItem("noorDeviceId", id);
+    }
+    return id;
+  } catch (e) { return ""; }
+};
 const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} };
 
 /* ===== تسجيل الدخول ===== */
@@ -110,7 +122,7 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
     try {
       const data = await api("/api/auth/login", {
         method: "POST",
-        body: JSON.stringify({ email: email.value.trim(), password: password.value }),
+        body: JSON.stringify({ email: email.value.trim(), password: password.value, deviceId: deviceId() }),
       });
       saveSession(data.token);
       showStatus("success", "تم تسجيل الدخول، جاري تحويلك إلى لوحة التحكم...");
@@ -189,6 +201,7 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
           password: password.value,
           trackId: $("trackId").value,
           adminCode: ($("adminCode") ? $("adminCode").value.trim() : "") || undefined,
+          deviceId: deviceId(),
           terms: true,
         }),
       });
@@ -314,7 +327,72 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
     const view = $("trackView");
     if (!cards || !view) return;
 
+    /* حماية محتوى خفيفة: علامة مائية متحركة باسم الطالب، تجديد رابط البث
+       القصير أثناء المشاهدة، وإخفاء التنزيل/صورة داخل صورة. طبقة ردع
+       عملية، والتشفير الكامل مرحلة لاحقة. */
+    let renewTimer = null, watermarkTimer = null, streamState = null;
+    const WM_SPOTS = [
+      { top: "10px", insetInlineStart: "12px" }, { top: "10px", insetInlineEnd: "12px" },
+      { bottom: "54px", insetInlineStart: "12px" }, { bottom: "54px", insetInlineEnd: "12px" },
+      { top: "45%", insetInlineStart: "12px" }, { top: "45%", insetInlineEnd: "12px" },
+    ];
+    const moveWatermark = () => {
+      const wm = $("watermark");
+      if (!wm || wm.hidden) return;
+      const spot = WM_SPOTS[Math.floor(Math.random() * WM_SPOTS.length)];
+      wm.style.top = spot.top || "auto"; wm.style.bottom = spot.bottom || "auto";
+      wm.style.insetInlineStart = spot.insetInlineStart || "auto";
+      wm.style.insetInlineEnd = spot.insetInlineEnd || "auto";
+    };
+    const startProtection = (videoId, streamUrl, watermarkText) => {
+      stopProtection();
+      const t = new URL(streamUrl, location.href).searchParams.get("t") || "";
+      streamState = { videoId, t };
+      const wm = $("watermark");
+      if (wm) { wm.textContent = watermarkText || ""; wm.hidden = !watermarkText; moveWatermark(); }
+      watermarkTimer = setInterval(moveWatermark, 8000);
+      // الرابط عمره 10 دقائق؛ التجديد كل 4 دقائق يبقي الدرس متصلًا
+      renewTimer = setInterval(() => {
+        if (streamState) api(`/api/videos/${streamState.videoId}/stream-token/renew`,
+          { method: "POST", body: JSON.stringify({ t: streamState.t }) }).catch(() => {});
+      }, 4 * 60 * 1000);
+    };
+    const stopProtection = () => {
+      if (renewTimer) clearInterval(renewTimer);
+      if (watermarkTimer) clearInterval(watermarkTimer);
+      renewTimer = watermarkTimer = null; streamState = null;
+      const wm = $("watermark");
+      if (wm) wm.hidden = true;
+    };
+    const protectPlayer = (player) => {
+      player.setAttribute("controlsList", "nodownload noremoteplayback");
+      player.disablePictureInPicture = true;
+      if (!player.dataset.protected) {
+        player.dataset.protected = "1";
+        player.addEventListener("contextmenu", (e) => e.preventDefault());
+        // انقطع البث (انتهى الرابط أو تغيّرت الشبكة): رابط جديد واستئناف
+        // من نفس الموضع مرة واحدة، بدل ترك الطالب أمام مشغل ميت.
+        player.addEventListener("error", async () => {
+          if (!streamState || player.dataset.recovering) return;
+          player.dataset.recovering = "1";
+          const at = player.currentTime || 0, wasPlaying = !player.paused;
+          try {
+            const fresh = await api(`/api/videos/${streamState.videoId}/stream-token`,
+              { method: "POST", body: "{}" });
+            player.src = API_BASE + fresh.url;
+            startProtection(streamState.videoId, fresh.url, fresh.watermark);
+            player.addEventListener("loadedmetadata", () => {
+              player.currentTime = at;
+              if (wasPlaying) player.play().catch(() => {});
+              delete player.dataset.recovering;
+            }, { once: true });
+          } catch (e) { delete player.dataset.recovering; }
+        });
+      }
+    };
+
     const stopPlayer = () => {
+      stopProtection();
       const player = $("lessonPlayer");
       if (player) { player.pause(); player.removeAttribute("src"); player.load(); }
       $("playerBox").hidden = true;
@@ -392,8 +470,10 @@ const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch
         const btn = list.querySelectorAll(".lesson-row")[index];
         if (!btn) return;
         try {
-          const { url, title } = await api(`/api/videos/${btn.dataset.video}/stream-token`, { method: "POST", body: "{}" });
+          const { url, title, watermark } = await api(`/api/videos/${btn.dataset.video}/stream-token`, { method: "POST", body: "{}" });
           const player = $("lessonPlayer");
+          protectPlayer(player);
+          startProtection(btn.dataset.video, url, watermark);
           const lessonTitle = title || btn.dataset.title;
           current = index;
           player.src = API_BASE + url;
