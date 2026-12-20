@@ -438,7 +438,6 @@ async function streamToken(env, req, id) {
   return json(env, req, {
     url: `/api/videos/${id}/stream?t=${token}`, title: video.title,
     expiresInSeconds: STREAM_TOKEN_MINUTES * 60,
-    watermark: `${user.first_name} ${user.last_name} • ${user.email}`.trim(),
   });
 }
 

@@ -380,7 +380,7 @@ test("content protection: session/device-bound short stream link, renew, session
   assert.equal(r.status, 200);
   const issued = await r.json();
   assert.equal(issued.expiresInSeconds, 600);
-  assert.match(issued.watermark, /a-protect@b\.com/);
+  assert.equal(issued.watermark, undefined);
   const url = issued.url;
   const t = new URL("https://api.test" + url).searchParams.get("t");
 

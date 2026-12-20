@@ -367,30 +367,13 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
     const view = $("trackView");
     if (!cards || !view) return;
 
-    /* حماية محتوى خفيفة: علامة مائية متحركة باسم الطالب، تجديد رابط البث
-       القصير أثناء المشاهدة، وإخفاء التنزيل/صورة داخل صورة. طبقة ردع
-       عملية، والتشفير الكامل مرحلة لاحقة. */
-    let renewTimer = null, watermarkTimer = null, streamState = null;
-    const WM_SPOTS = [
-      { top: "10px", insetInlineStart: "12px" }, { top: "10px", insetInlineEnd: "12px" },
-      { bottom: "54px", insetInlineStart: "12px" }, { bottom: "54px", insetInlineEnd: "12px" },
-      { top: "45%", insetInlineStart: "12px" }, { top: "45%", insetInlineEnd: "12px" },
-    ];
-    const moveWatermark = () => {
-      const wm = $("watermark");
-      if (!wm || wm.hidden) return;
-      const spot = WM_SPOTS[Math.floor(Math.random() * WM_SPOTS.length)];
-      wm.style.top = spot.top || "auto"; wm.style.bottom = spot.bottom || "auto";
-      wm.style.insetInlineStart = spot.insetInlineStart || "auto";
-      wm.style.insetInlineEnd = spot.insetInlineEnd || "auto";
-    };
-    const startProtection = (videoId, streamUrl, watermarkText) => {
+    /* حماية روابط البث المؤقتة: تجديد الرابط القصير أثناء المشاهدة،
+       وإخفاء التنزيل/صورة داخل صورة. */
+    let renewTimer = null, streamState = null;
+    const startProtection = (videoId, streamUrl) => {
       stopProtection();
       const t = new URL(streamUrl, location.href).searchParams.get("t") || "";
       streamState = { videoId, t };
-      const wm = $("watermark");
-      if (wm) { wm.textContent = watermarkText || ""; wm.hidden = !watermarkText; moveWatermark(); }
-      watermarkTimer = setInterval(moveWatermark, 8000);
       // الرابط عمره 10 دقائق؛ التجديد كل 4 دقائق يبقي الدرس متصلًا
       renewTimer = setInterval(() => {
         if (streamState) api(`/api/videos/${streamState.videoId}/stream-token/renew`,
@@ -399,10 +382,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
     };
     const stopProtection = () => {
       if (renewTimer) clearInterval(renewTimer);
-      if (watermarkTimer) clearInterval(watermarkTimer);
-      renewTimer = watermarkTimer = null; streamState = null;
-      const wm = $("watermark");
-      if (wm) wm.hidden = true;
+      renewTimer = null; streamState = null;
     };
     const protectPlayer = (player) => {
       player.setAttribute("controlsList", "nodownload noremoteplayback");
@@ -420,7 +400,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
             const fresh = await api(`/api/videos/${streamState.videoId}/stream-token`,
               { method: "POST", body: "{}" });
             player.src = API_BASE + fresh.url;
-            startProtection(streamState.videoId, fresh.url, fresh.watermark);
+            startProtection(streamState.videoId, fresh.url);
             player.addEventListener("loadedmetadata", () => {
               player.currentTime = at;
               if (wasPlaying) player.play().catch(() => {});
@@ -512,7 +492,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
         const btn = list.querySelectorAll(".lesson-row")[index];
         if (!btn) return;
         try {
-          const { url, title, watermark, youtubeId } = await api(`/api/videos/${btn.dataset.video}/stream-token`, { method: "POST", body: "{}" });
+          const { url, title, youtubeId } = await api(`/api/videos/${btn.dataset.video}/stream-token`, { method: "POST", body: "{}" });
           const player = $("lessonPlayer");
           const yt = $("youtubeFrame");
           if (youtubeId) {
@@ -522,7 +502,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
           } else {
             yt.hidden = true; yt.removeAttribute("src"); player.hidden = false;
             protectPlayer(player);
-            startProtection(btn.dataset.video, url, watermark);
+            startProtection(btn.dataset.video, url);
           }
           const lessonTitle = title || btn.dataset.title;
           current = index;
