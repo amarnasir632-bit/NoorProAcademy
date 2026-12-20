@@ -36,6 +36,7 @@
           <label for="title">عنوان الدرس</label>
           <input type="text" id="title" placeholder="الدرس الأول: ..." required>
         </div>
+        <div class="input-group"><label for="description">وصف الدرس (اختياري)</label><input type="text" id="description" placeholder="وصف قصير مقنع للطالب"></div>
         <div class="input-group">
           <label for="track">المسار</label>
           <select id="track" required>
@@ -282,7 +283,7 @@ $("uploadForm").addEventListener("submit", async (e) => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        title, trackId: $("track").value,
+        title, description: $("description").value.trim(), trackId: $("track").value,
         sizeBytes: file.size, contentType: file.type || "video/mp4",
       }),
     });

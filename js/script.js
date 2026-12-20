@@ -532,6 +532,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
           $("playerBox").hidden = false;
           $("nowPlaying").textContent = lessonTitle;
           $("lessonMeta").textContent = `الدرس ${index + 1} من ${lessons.length} — ${track.title}`;
+          $("lessonDesc").textContent = lessons[index].description || "";
           $("prevLesson").disabled = index <= 0;
           $("nextLesson").disabled = index >= lessons.length - 1;
           list.querySelectorAll(".lesson-row").forEach((b, i) => {

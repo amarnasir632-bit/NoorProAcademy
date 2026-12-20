@@ -109,6 +109,7 @@ function ensureSchema(env) {
         "ALTER TABLE stream_tokens ADD COLUMN session_hash TEXT",
         "ALTER TABLE stream_tokens ADD COLUMN client_hash TEXT",
         "ALTER TABLE videos ADD COLUMN youtube_id TEXT",
+        "ALTER TABLE videos ADD COLUMN description TEXT",
       ]) {
         try { await env.DB.prepare(ddl).run(); }
         catch (e) { if (!/duplicate column|already exists/i.test(String(e && e.message || e))) throw e; }
@@ -270,7 +271,7 @@ async function dashboard(env, req, user) {
   if (visible.length || user.role === "admin") {
     const marks = visible.map(() => "?").join(",");
     const q = user.role === "admin"
-      ? "SELECT id,track_id,title,size_bytes,created_at,youtube_id FROM videos WHERE status='ready' ORDER BY created_at ASC"
+      ? "SELECT id,track_id,title,size_bytes,created_at,youtube_id,description,description FROM videos WHERE status='ready' ORDER BY created_at ASC"
       : `SELECT id,track_id,title,size_bytes,created_at,youtube_id FROM videos WHERE status='ready' AND track_id IN (${marks}) ORDER BY created_at ASC`;
     const stmt = env.DB.prepare(q);
     videos = (await (visible.length && user.role !== "admin" ? stmt.bind(...visible) : stmt).all()).results;
@@ -297,6 +298,7 @@ async function uploadInit(env, req) {
   if (error) return error;
   const b = await body(req);
   const title = String(b.title || "").trim();
+  const description = String(b.description || "").trim().slice(0, 500);
   const trackId = String(b.trackId || "");
   const size = Number(b.sizeBytes || 0);
   const ext = VIDEO_TYPES[String(b.contentType || "")];
@@ -310,9 +312,9 @@ async function uploadInit(env, req) {
     httpMetadata: { contentType: b.contentType },
   });
   await env.DB.prepare(
-    `INSERT INTO videos(id,track_id,title,r2_key,content_type,size_bytes,status,uploaded_by,created_at)
-     VALUES(?,?,?,?,?,?, 'uploading',?,?)`)
-    .bind(id, trackId, title, key, b.contentType, size, user.id, now()).run();
+    `INSERT INTO videos(id,track_id,title,r2_key,content_type,size_bytes,status,uploaded_by,created_at,description)
+     VALUES(?,?,?,?,?,?, 'uploading',?,?,?)`)
+    .bind(id, trackId, title, key, b.contentType, size, user.id, now(), description || null).run();
   return json(env, req, { videoId: id, key, uploadId: mp.uploadId, partSize: 8 * 1024 * 1024 }, 201);
 }
 
