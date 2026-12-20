@@ -55,6 +55,22 @@
         <button type="submit" class="auth-btn" id="uploadBtn" disabled>رفع الدرس</button>
         <div class="form-status" id="formStatus" role="status" aria-live="polite"></div>
       </form>
+      <h2 class="admin-upload-title">إضافة درس يوتيوب</h2>
+      <p class="subtitle">الصق رابط يوتيوب وسيظهر الدرس للطلاب الممنوحين في المسار.</p>
+      <form id="youtubeForm" novalidate>
+        <div class="input-group"><label for="ytTitle">عنوان الدرس</label>
+          <input type="text" id="ytTitle" required></div>
+        <div class="input-group"><label for="ytTrack">المسار</label>
+          <select id="ytTrack" required>
+            <option value="english">اللغة الإنجليزية</option>
+            <option value="arabic">اللغة العربية</option>
+            <option value="computer">الحاسوب</option>
+          </select></div>
+        <div class="input-group"><label for="ytUrl">رابط يوتيوب</label>
+          <input type="url" id="ytUrl" placeholder="https://youtu.be/..." required></div>
+        <button type="submit" class="auth-btn">إضافة الدرس</button>
+        <div class="form-status" id="ytStatus" role="status" aria-live="polite"></div>
+      </form>
       </div>
       <p class="switch-text"><a href="dashboard.html">عودة إلى لوحة التحكم</a></p>
     </div>
@@ -303,6 +319,21 @@ $("uploadForm").addEventListener("submit", async (e) => {
     showStatus("error", err.message);
   } finally {
     btn.disabled = false;
+  }
+});
+$("youtubeForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const box = $("ytStatus");
+  try {
+    await api("/api/admin/videos/youtube", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: $("ytTitle").value.trim(),
+        trackId: $("ytTrack").value, youtube: $("ytUrl").value.trim() }) });
+    box.className = "form-status show success";
+    box.textContent = "تمت إضافة درس يوتيوب.";
+    $("youtubeForm").reset(); loadLessons();
+  } catch (err) {
+    box.className = "form-status show error"; box.textContent = err.message;
   }
 });
 </script>

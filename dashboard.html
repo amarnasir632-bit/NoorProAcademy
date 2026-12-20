@@ -69,6 +69,7 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
           <div class="player-frame">
             <video id="lessonPlayer" controls playsinline preload="metadata"
                  controlslist="nodownload noremoteplayback" disablepictureinpicture></video>
+            <iframe id="youtubeFrame" title="درس يوتيوب" hidden allowfullscreen referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" style="width:100%;aspect-ratio:16/9;border:0"></iframe>
             <div id="watermark" class="watermark" aria-hidden="true" hidden></div>
           </div>
           <h4 id="nowPlaying" class="now-playing"></h4>

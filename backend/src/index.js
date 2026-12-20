@@ -108,6 +108,7 @@ function ensureSchema(env) {
         "ALTER TABLE sessions ADD COLUMN last_seen_at INTEGER",
         "ALTER TABLE stream_tokens ADD COLUMN session_hash TEXT",
         "ALTER TABLE stream_tokens ADD COLUMN client_hash TEXT",
+        "ALTER TABLE videos ADD COLUMN youtube_id TEXT",
       ]) {
         try { await env.DB.prepare(ddl).run(); }
         catch (e) { if (!/duplicate column|already exists/i.test(String(e && e.message || e))) throw e; }
@@ -269,8 +270,8 @@ async function dashboard(env, req, user) {
   if (visible.length || user.role === "admin") {
     const marks = visible.map(() => "?").join(",");
     const q = user.role === "admin"
-      ? "SELECT id,track_id,title,size_bytes,created_at FROM videos WHERE status='ready' ORDER BY created_at ASC"
-      : `SELECT id,track_id,title,size_bytes,created_at FROM videos WHERE status='ready' AND track_id IN (${marks}) ORDER BY created_at ASC`;
+      ? "SELECT id,track_id,title,size_bytes,created_at,youtube_id FROM videos WHERE status='ready' ORDER BY created_at ASC"
+      : `SELECT id,track_id,title,size_bytes,created_at,youtube_id FROM videos WHERE status='ready' AND track_id IN (${marks}) ORDER BY created_at ASC`;
     const stmt = env.DB.prepare(q);
     videos = (await (visible.length && user.role !== "admin" ? stmt.bind(...visible) : stmt).all()).results;
   }
@@ -356,6 +357,27 @@ async function uploadAbort(env, req) {
   return json(env, req, { ok: true });
 }
 
+async function addYoutubeLesson(env, req) {
+  const { user, error } = await requireAdmin(env, req);
+  if (error) return error;
+  const b = await body(req);
+  const title = String(b.title || "").trim();
+  const trackId = String(b.trackId || "");
+  const m = String(b.youtube || "").match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|^)([\w-]{11})(?:[?&/]|$)/);
+  if (!title) return fail(env, req, 400, "اكتب عنوان الدرس.");
+  if (!TRACKS.some((t) => t.id === trackId)) return fail(env, req, 400, "اختر مساراً صحيحاً.");
+  if (!m) return fail(env, req, 400, "رابط يوتيوب غير صحيح.");
+  const dup = await env.DB.prepare("SELECT id FROM videos WHERE youtube_id=? AND track_id=? AND status='ready'")
+    .bind(m[1], trackId).first();
+  if (dup) return json(env, req, { ok: true, videoId: dup.id, duplicate: true });
+  const id = uid();
+  await env.DB.prepare(
+    `INSERT INTO videos(id,track_id,title,r2_key,content_type,size_bytes,status,uploaded_by,created_at,youtube_id)
+     VALUES(?,?,?,?,?,0,'ready',?,?,?)`)
+    .bind(id, trackId, title, "youtube:" + m[1], "video/youtube", user.id, now(), m[1]).run();
+  return json(env, req, { ok: true, videoId: id }, 201);
+}
+
 async function listAdminVideos(env, req) {
   const { error } = await requireAdmin(env, req);
   if (error) return error;
@@ -379,7 +401,7 @@ async function deleteVideo(env, req, id) {
   // من التخزين لا يُبقي درسًا محذوفًا ظاهرًا، ويُبلَّغ عنه في الرد.
   await env.DB.prepare("DELETE FROM videos WHERE id=?").bind(id).run();
   let fileDeleted = true;
-  try { await env.VIDEOS.delete(video.r2_key); } catch { fileDeleted = false; }
+  try { if (!video.youtube_id) await env.VIDEOS.delete(video.r2_key); } catch { fileDeleted = false; }
   return json(env, req, {
     ok: true, fileDeleted,
     message: fileDeleted ? "حُذف الدرس." : "حُذف الدرس من الموقع، لكن تعذر حذف ملفه من التخزين.",
@@ -405,6 +427,7 @@ async function streamToken(env, req, id) {
   if (!video) return fail(env, req, 404, "الفيديو غير موجود.");
   if (!(await canWatch(env, user, video)))
     return fail(env, req, 403, "الدروس بانتظار منح الوصول من الإدارة. إن مُنحت الوصول سجّل في المسار أولاً.");
+  if (video.youtube_id) return json(env, req, { youtubeId: video.youtube_id, title: video.title });
   const token = hex(crypto.getRandomValues(new Uint8Array(24)).buffer);
   await env.DB.prepare(
     "INSERT INTO stream_tokens(token_hash,video_id,user_id,expires_at,session_hash,client_hash) VALUES(?,?,?,?,?,?)")
@@ -698,6 +721,7 @@ export default {
       if (studentAction && req.method === "POST")
         return setStudentStatus(env, req, studentAction[1], studentAction[2] === "approve" ? "approved" : "rejected");
       if (path === "/api/admin/videos" && req.method === "GET") return listAdminVideos(env, req);
+      if (path === "/api/admin/videos/youtube" && req.method === "POST") return addYoutubeLesson(env, req);
       if (path === "/api/admin/videos/init" && req.method === "POST") return uploadInit(env, req);
       if (path === "/api/admin/videos/part" && req.method === "PUT") return uploadPart(env, req, url);
       if (path === "/api/admin/videos/complete" && req.method === "POST") return uploadComplete(env, req);

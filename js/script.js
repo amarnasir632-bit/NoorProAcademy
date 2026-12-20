@@ -434,7 +434,9 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
     const stopPlayer = () => {
       stopProtection();
       const player = $("lessonPlayer");
-      if (player) { player.pause(); player.removeAttribute("src"); player.load(); }
+      if (player) { player.pause(); player.removeAttribute("src"); player.load(); player.hidden = false; }
+      const yt = $("youtubeFrame");
+      if (yt) { yt.hidden = true; yt.removeAttribute("src"); }
       $("playerBox").hidden = true;
       $("nowPlaying").textContent = "";
       if (player) { player.removeAttribute("title"); player.removeAttribute("aria-label"); }
@@ -510,13 +512,21 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
         const btn = list.querySelectorAll(".lesson-row")[index];
         if (!btn) return;
         try {
-          const { url, title, watermark } = await api(`/api/videos/${btn.dataset.video}/stream-token`, { method: "POST", body: "{}" });
+          const { url, title, watermark, youtubeId } = await api(`/api/videos/${btn.dataset.video}/stream-token`, { method: "POST", body: "{}" });
           const player = $("lessonPlayer");
-          protectPlayer(player);
-          startProtection(btn.dataset.video, url, watermark);
+          const yt = $("youtubeFrame");
+          if (youtubeId) {
+            stopProtection(); player.pause(); player.hidden = true;
+            yt.hidden = false;
+            yt.src = "https://www.youtube-nocookie.com/embed/" + youtubeId + (autoplay ? "?autoplay=1&rel=0" : "?rel=0");
+          } else {
+            yt.hidden = true; yt.removeAttribute("src"); player.hidden = false;
+            protectPlayer(player);
+            startProtection(btn.dataset.video, url, watermark);
+          }
           const lessonTitle = title || btn.dataset.title;
           current = index;
-          player.src = API_BASE + url;
+          if (!youtubeId) player.src = API_BASE + url;
           player.title = lessonTitle;
           player.setAttribute("aria-label", lessonTitle);
           $("playerBox").hidden = false;
@@ -528,7 +538,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
             b.classList.toggle("active", i === index);
             b.setAttribute("aria-current", i === index ? "true" : "false");
           });
-          if (autoplay) player.play().catch(() => {});
+          if (autoplay && !youtubeId) player.play().catch(() => {});
         } catch (e) { alert(e.message); }
       };
       list.querySelectorAll(".lesson-row").forEach((btn, i) =>
