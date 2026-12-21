@@ -520,3 +520,62 @@ body .big-url:focus{border-color:var(--deep)}
 .dark .lesson-row:hover{background:#1B3330}
 .dark .lesson-row.active{background:#21443E;box-shadow:inset 0 0 0 2px #8CE0D1}
 .dark .pending-box{border:0}
+
+/* ===== نعومة آيفون (2026-12-21) =====
+   ست تفاصيل، حيث تناسب فقط، فوق الحركات الحالية لا بدلها:
+   1) لمس فوري: manipulation يلغي تأخير النقر المزدوج، ولا وميض رمادي،
+      والضغط يبدأ في 70ms بلا انتظار.
+   2) spring بتجاوز ~1.5%: cubic-bezier(.3,1.22,.5,1) ذروته 1.015،
+      فيتجاوز الهدف شعرة ثم يستقر، كزنبرك iOS لا كمنحنى ease ميت.
+   3) momentum: تمرير القوائم الداخلية بالقصور على iOS.
+   4) rubber band: ارتداد مطاطي عند حافة الصفحة والقائمة، لا جدار صلب
+      (overscroll auto صراحة، فلا يُلغى الارتداد الافتراضي).
+   5) قابلة للمقاطعة: كلها transitions لا animations، فعكس الاتجاه
+      منتصف الحركة يعيد الاستهداف من القيمة الحالية بلا قفزة.
+   6) زوايا مستمرة: squircle حيث يدعمها المتصفح، وborder-radius
+      الحالي بديل كامل حيث لا يدعمها.
+   الزجاجي والزر الهارب (transition inline يتغلب) والحركات كما هي. */
+
+/* 1) لمس فوري */
+a,button,input,select,label{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+
+/* 3+4) momentum + rubber band */
+html{overscroll-behavior-y:auto}
+.track-playlist{-webkit-overflow-scrolling:touch;overscroll-behavior:auto;scroll-behavior:smooth}
+
+/* 6) زوايا مستمرة (تحسين تدريجي فقط) */
+@supports(corner-shape:squircle){
+  .card,.contact-option,.contact-card,.track-playlist,.player-frame,
+  .pending-box,.track-empty,.hero-image img,.contact-logo,
+  .page-login .form-container,.page-login .image-overlay,
+  .primary-btn,.secondary-btn,.login-nav-btn,.auth-btn,.google-btn,
+  .lesson-row,.student-row,.input-group input,.input-group select,
+  body .admin-tabs button,body .choice-row button,body .role-picker button{
+    corner-shape:squircle}
+}
+
+@media(prefers-reduced-motion:no-preference){
+  /* 2+5) ضغط spring قابل للمقاطعة: دخول سريع، وخروج متجاوز 1.5% */
+  .primary-btn,.secondary-btn,.login-nav-btn,.auth-btn,.page-auth .auth-btn,
+  .google-btn,.page-login .google-btn,.card-link,.link-btn,.track-back,
+  .logout-btn,.lesson-nav button,.student-actions button,
+  body .admin-tabs button,body .choice-row button,body .role-picker button,
+  .lesson-row,.contact-card,.contact-option,.card{
+    transition:transform .38s cubic-bezier(.3,1.22,.5,1),
+      background-color .2s ease,color .2s ease,border-color .2s ease,
+      box-shadow .25s ease,opacity .15s ease}
+  .primary-btn:active,.secondary-btn:active,.login-nav-btn:active,
+  .auth-btn:active,.google-btn:active,.card-link:active,.link-btn:active,
+  .track-back:active,.logout-btn:active,.lesson-nav button:active,
+  .student-actions button:active,body .admin-tabs button:active,
+  body .choice-row button:active,body .role-picker button:active{
+    transform:scale(.97);transition-duration:.07s}
+  .lesson-row:active,.contact-card:active,.contact-option:active{
+    transform:translateY(-1px) scale(.985);transition-duration:.07s}
+  .card:active{transform:translateY(-2px) scale(.99);transition-duration:.07s}
+  .nav-links a:active,.footer-links a:active{opacity:.55;transition-duration:.07s}
+  /* أزرار التبديل الحالية: نفس حركتها، بتوقيت spring فقط */
+  .menu-btn,.theme-btn,.toggle-password,
+  .page-auth .input-group input,.input-group select{
+    transition-timing-function:cubic-bezier(.3,1.22,.5,1)}
+}
