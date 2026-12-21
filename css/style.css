@@ -439,3 +439,84 @@ body.page-login{background:linear-gradient(135deg,#e8f7f3 0%,#cdeee6 38%,#0f9d8a
 .feature-icon{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;flex:0 0 auto}
 .feature-icon svg{width:15px;height:15px}
 @media(max-width:900px){.page-signup .form-container{max-width:560px}}
+
+/* ===== قاعدة الحدود + ألوان 60-30-10 (2026-12-21) =====
+   60% خلفية هادئة (paper/أبيض)، 30% أخضر فاتح/عميق للأسطح الثانوية،
+   10% لون التمييز للأزرار الأساسية والحالة المختارة فقط.
+   الفصل بالمسافة والخلفية لا بالخطوط؛ الحد الباقي للإدخال والتركيز
+   والاختيار فقط، بتباين 3:1 فأكثر. الفاصل الوحيد الباقي (divider)
+   بخط 7% يبدأ عند النص. لا خطوط عمودية (لا جداول أصلاً). */
+:root{
+  --tint:#E8F7F3;--tint-2:#D9F0E9;
+  --hairline:rgba(16,42,42,.07);--border:var(--hairline);
+  --input-border:#6B7F7B; /* 4.25:1 على الأبيض */
+}
+
+/* تركيز واضح بلا اعتماد على حد خفيف */
+:focus-visible{outline:3px solid var(--deep);outline-offset:2px}
+.dark :focus-visible{outline-color:#7FE3CF}
+
+/* أزرار ثانوية: خلفية ملوّنة بدل إطار */
+.secondary-btn{border:0;background:var(--tint);color:var(--deep)}
+.secondary-btn:hover{background:var(--tint-2)}
+.theme-btn{border:0;background:var(--tint)}
+.google-btn{border:0;background:var(--tint)}
+.google-btn:hover{background:var(--tint-2)}
+
+/* بطاقات وقوائم: خلفية وظل خفيف بدل صندوق مرسوم */
+.card,.contact-option{border:0;box-shadow:0 6px 20px rgba(7,60,54,.07)}
+.card:hover,.contact-option:hover{box-shadow:0 12px 28px rgba(7,60,54,.12)}
+.contact-card{border:0;background:rgba(255,255,255,.09)}
+.contact-card:hover{background:rgba(255,255,255,.15)}
+.track-playlist{border:0;background:var(--tint)}
+.lesson-row{border:0;box-shadow:none}
+.lesson-row:hover{border-color:transparent;background:var(--tint)}
+.lesson-row.active{border:0;background:var(--tint-2);box-shadow:inset 0 0 0 2px var(--deep)}
+.track-empty{border:0;background:var(--tint)}
+.pending-box{border:0}
+.student-row{border:0;background:var(--tint)}
+.admin-section{margin-bottom:40px}
+.admin-upload-title{margin-top:36px}
+
+/* قسم البث: كان مساحة مشبعة كبيرة، صار سطحاً ثانوياً والزر هو التمييز */
+.live{background:linear-gradient(120deg,var(--tint),#F7FBFA 65%);color:var(--ink)}
+.live p{color:var(--muted)}
+.live .primary-btn{background:var(--main);color:#fff}
+.live .primary-btn:hover{background:var(--main-hover)}
+/* جانب صورة التسجيل: أخضر عميق (30%) بدل المشبع، والدخول الزجاجي كما هو */
+.auth-image-side{background:linear-gradient(135deg,#0B6F63 0%,#063F39 100%)}
+
+/* الإدخال: الحد الوحيد الباقي، واضح 3:1 فأكثر، والتركيز بالأخضر العميق */
+.input-group input[type=text],.input-group input[type=email],.input-group input[type=password],
+.input-group select,.input-group input[type=file],input[type=search]{border:1.5px solid var(--input-border);background:#fff;color:var(--ink)}
+.input-group input:focus,.input-group select:focus,.input-group input[type=file]:focus,
+input[type=search]:focus{border-color:var(--deep);outline:none;box-shadow:0 0 0 3px rgba(15,157,138,.18)}
+.page-login .input-group input[type=email],.page-login .input-group input[type=password],
+.page-signup .input-group input[type=text],.page-signup .input-group select{border-color:rgba(7,94,84,.65)}
+.page-login .input-group input:focus,.page-signup .input-group select:focus{border-color:var(--deep)}
+
+/* زجاجي بلا إطار: الخلفية والظل والتمويه تفصل اللوحة */
+.page-login .form-container,.page-login .image-overlay,.page-login .form-status{border:0}
+
+/* فاصل «أو»: خط واحد لكل جهة عند النص، 7% فقط */
+.divider::before,.divider::after{background:var(--hairline)}
+.page-login .divider::before,.page-login .divider::after{background:rgba(16,42,42,.08)}
+
+/* الإدارة (ستايلاتها inline في admin.html، فالتجاوز هنا بتحديد أعلى):
+   تبويبات واختيارات بخلفية، والمختار وحده بلون التمييز أو حلقة عميقة */
+body .admin-tabs button,body .choice-row button,body .role-picker button{border:0;background:var(--tint);color:var(--ink)}
+body .admin-tabs button:hover,body .choice-row button:hover,body .role-picker button:hover{background:var(--tint-2)}
+body .admin-tabs button.active,body .choice-row button.active{background:var(--main);color:#fff}
+body .role-picker button.active{background:var(--tint-2);color:var(--deep);box-shadow:inset 0 0 0 2px var(--deep)}
+body .role-picker button.active small{color:var(--deep)}
+body .overview-card{border:0;background:var(--tint)}
+body .big-url{border:1.5px solid var(--input-border)}
+body .big-url:focus{border-color:var(--deep)}
+
+/* ليلي: نفس الفكرة، أسطح مختلفة بلا إطارات */
+.dark .secondary-btn,.dark .theme-btn{border:0;background:#21443E;color:#8CE0D1}
+.dark .card,.dark .contact-option,.dark .lesson-row,.dark .track-empty{border:0}
+.dark .track-playlist{border:0;background:#142321}
+.dark .lesson-row:hover{background:#1B3330}
+.dark .lesson-row.active{background:#21443E;box-shadow:inset 0 0 0 2px #8CE0D1}
+.dark .pending-box{border:0}
