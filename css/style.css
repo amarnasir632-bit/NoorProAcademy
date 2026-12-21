@@ -521,6 +521,176 @@ body .big-url:focus{border-color:var(--deep)}
 .dark .lesson-row.active{background:#21443E;box-shadow:inset 0 0 0 2px #8CE0D1}
 .dark .pending-box{border:0}
 
+/* ===== قاعدة التباين (2026-12-21) =====
+   كل خاصية 3-4 مستويات واضحة فقط، وما بينها يُدمج في أقرب مستوى:
+   - الخط: 14 صغير / 16 جسم / 24 عنوان (1.5x الجسم) / 32 عنوان قسم،
+     وبطل الرئيسية يمتد 32-48. الصغير يفرّق عن الجسم باللون والوزن معًا.
+   - الوزن: 400 جسم / 700 تأكيد / 800 عنوان.
+   - رمادي النص: حبر L11 / ثانوي L30 / باهت L47 / خفيف L65،
+     الفرق بين كل مستويين متجاورين 15 نقطة إضاءة فأكثر،
+     وأي رمادي قريب من مستوى يُدمج فيه حرفيًا (نفس القيمة).
+     درجات الأخضر الفاتحة أسطح هوية لا رماديات، تبقى كما هي.
+   - المسافة: 8 / 16 / 32 / 64، كل فجوة تساوي جارتها أو ضعفها.
+   - الاستدارة: 12 عناصر صغيرة / 24 بطاقات ولوحات / دائري كامل.
+   - الظل: مستوى بطاقة ومستوى رفع عند التمرير (إزاحة مضاعفة).
+   الزجاجي والزر الهارب والحركات كما هي؛ الهوية الخضراء كما هي. */
+:root{
+  --fs-small:14px;--fs-body:16px;--fs-title:24px;--fs-section:32px;
+  --ink-2:#40585A;--faint:#94A3B8;--muted-on-dark:#C4E5DF;
+  --input-border:var(--muted); /* حد الإدخال = رمادي النص الباهت نفسه */
+  --space-1:8px;--space-2:16px;--space-3:32px;--space-4:64px;
+  --radius-sm:12px;--radius-lg:24px;
+  --shadow-1:0 8px 24px rgba(7,60,54,.08);
+  --shadow-2:0 16px 32px rgba(7,60,54,.16);
+}
+body{font-size:var(--fs-body)}
+
+/* --- الخط والوزن: العنوان 1.5x جسمه على الأقل --- */
+.hero-text h1,.hero h1{font-size:clamp(var(--fs-section),5vw,48px);font-weight:800;color:var(--ink);margin-bottom:var(--space-2)}
+.hero-text p,.hero p{font-size:var(--fs-body);margin-bottom:var(--space-3)}
+.section-title{font-size:var(--fs-section);font-weight:800;color:var(--ink);margin-bottom:var(--space-1)}
+.live h2{font-size:var(--fs-section);font-weight:800;margin-bottom:var(--space-1)}
+.live p{margin-bottom:var(--space-3)}
+.card h3,.track-details .card h2,.track-details .card h3,footer h3,
+.track-view-head h3,.track-lessons-title,.admin-section h2,.admin-upload-title,
+.pending-box h3,.contact-text strong,.contact-option .contact-text strong,
+.now-playing{font-size:var(--fs-title);font-weight:800;line-height:1.3}
+.card h3,.track-details .card h2{margin-bottom:var(--space-1)}
+.track-details .card h3{margin:var(--space-2) 0 var(--space-1);color:var(--ink)}
+.curriculum strong{color:var(--ink)}
+.track-view-head h3,.track-lessons-title{color:var(--ink)}
+.track-lessons-title{margin-bottom:var(--space-2)}
+.now-playing{padding:var(--space-2) 0 var(--space-1)}
+.contact-page h1{font-size:clamp(var(--fs-section),6vw,48px);font-weight:800;color:var(--ink);margin:0 0 var(--space-1)}
+.dashboard-hero h1{font-size:clamp(var(--fs-section),4vw,48px);font-weight:800;color:var(--ink);margin-bottom:var(--space-2)}
+.form-container h1{font-size:var(--fs-section);margin-bottom:var(--space-1)}
+.image-overlay h2{font-size:var(--fs-section);margin-bottom:var(--space-2)}
+.image-overlay>p{font-size:var(--fs-body);margin-bottom:var(--space-3)}
+/* صفحات نصية (خصوصية/شروط) و404: عناوينها كانت بلا تنسيق */
+.page-home main>h1,.page-tracks main>h1{font-size:var(--fs-section);font-weight:800;line-height:1.3;color:var(--ink);margin-bottom:var(--space-2)}
+.page-home main>h2,.page-tracks main>h2{font-size:var(--fs-title);font-weight:800;line-height:1.3;color:var(--ink);margin:var(--space-3) 0 var(--space-1)}
+.page-home main>h3,.page-tracks main>h3{font-size:var(--fs-title);font-weight:800;line-height:1.3;color:var(--ink);margin:var(--space-2) 0 var(--space-1)}
+.page-home main>p,.page-tracks main>p{margin-bottom:var(--space-2)}
+.page-home main>ul,.page-tracks main>ul{padding-inline-start:var(--space-3);margin-bottom:var(--space-2)}
+/* صغير واحد 14 بدل 12/13/15، وجسم واحد 16 بدل 15/17 */
+.subtitle,.input-group label,.forgot,.terms,.divider,.switch-text,
+#strengthText,#matchMsg,.pw-line-text,.student-info span,.student-info small,
+footer p,.footer-links a,.contact-text small,.contact-option .contact-text small,
+.lesson-meta,.lesson-row .lesson-play,.draft-note,.feature,.card-badge{font-size:var(--fs-small)}
+.input-group input[type=text],.input-group input[type=email],.input-group input[type=password],
+.input-group select,.input-group input[type=file],.google-btn,.auth-btn{font-size:var(--fs-body)}
+.track-view-head .card-badge{font-size:var(--fs-body)}
+/* وزن واحد للتأكيد 700 بدل 600/700 المتقاربين */
+.nav-links a,.input-group label,.forgot,.lesson-name,.google-btn{font-weight:700}
+.contact-text{line-height:1.3}
+
+/* --- رماديات النص: دمج القريب في مستواه حرفيًا --- */
+.nav-links a{color:var(--ink-2)}
+.divider{color:var(--muted)}
+.page-login .form-container h1{color:var(--ink)}
+.page-login .subtitle,.page-login .switch-text,.page-login .divider,
+.page-signup .terms,.page-signup .password-strength,.toggle-password{color:var(--ink-2)}
+.page-login .input-group label{color:var(--ink)}
+.page-login .input-group input::placeholder{color:var(--muted)}
+footer p,.footer-links a,.contact-text small{color:var(--muted-on-dark)}
+.dark .nav-links a{color:#E8F3F1} /* = حبر الوضع الليلي نفسه، لا درجة بينية */
+
+/* --- المسافة: 8/16/32/64 فقط في التخطيط --- */
+.logo{gap:var(--space-1)}
+.navbar{gap:var(--space-3)}
+.nav-links{gap:var(--space-3)}
+.nav-buttons{gap:var(--space-2)}
+.hero,.tracks,.live{padding:var(--space-4) 0}
+.hero-content{gap:var(--space-4)}
+.hero-buttons{gap:var(--space-2)}
+.section-header{margin-bottom:var(--space-3)}
+.cards{gap:var(--space-2)}
+.card{padding:var(--space-3)}
+.card-media{margin:calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) var(--space-2)}
+.card-badge{margin-bottom:var(--space-2)}
+.card-link{margin-top:var(--space-2)}
+footer{padding:var(--space-3) 0}
+.footer-links{gap:var(--space-2);margin:var(--space-2) 0}
+.contact-links{gap:var(--space-2);margin-top:var(--space-2)}
+.contact-card{gap:var(--space-2);padding:var(--space-2)}
+.contact-page{padding:var(--space-4) 0}
+.contact-logo{margin-bottom:var(--space-3)}
+.contact-subtitle{margin-bottom:var(--space-3)}
+.contact-options{gap:var(--space-2)}
+.contact-option{gap:var(--space-2);padding:var(--space-2)}
+.contact-note{margin-top:var(--space-2)}
+.auth-form-side{padding:var(--space-3)}
+.page-auth .logo{margin-bottom:var(--space-3)}
+.subtitle{margin-bottom:var(--space-3)}
+.row{gap:var(--space-2)}
+.input-group{margin-bottom:var(--space-2)}
+.input-group label{margin-bottom:var(--space-1)}
+.forgot{margin-top:var(--space-1)}
+.password-strength{margin-top:var(--space-1);gap:var(--space-1)}
+#matchMsg{margin-top:var(--space-1)}
+.terms{gap:var(--space-1);margin:var(--space-2) 0}
+.form-status{margin-top:var(--space-2);padding:var(--space-2)}
+.divider{gap:var(--space-2);margin:var(--space-2) 0}
+.switch-text{margin-top:var(--space-3)}
+.auth-image-side{padding:var(--space-4)}
+.feature{gap:var(--space-1);margin-bottom:var(--space-2)}
+.dashboard-hero{padding:var(--space-4) 0 0}
+.track-back{margin-bottom:var(--space-2)}
+.track-view-head{gap:var(--space-2);margin-bottom:var(--space-2)}
+.track-player{margin-bottom:var(--space-3)}
+.track-layout{gap:var(--space-2)}
+.track-playlist{padding:var(--space-2)}
+.track-lessons{gap:var(--space-1)}
+.lesson-row{gap:var(--space-2);padding:var(--space-2)}
+.lesson-nav{gap:var(--space-1)}
+.lesson-meta{margin:0 0 var(--space-2)}
+.track-empty{padding:var(--space-3)}
+.pending-box{margin-bottom:var(--space-3);padding:var(--space-3)}
+.pending-box h3{margin-bottom:var(--space-1)}
+.admin-section{margin-bottom:var(--space-3)}
+.admin-section h2,.admin-upload-title{margin-bottom:var(--space-1)}
+.admin-upload-title{margin-top:var(--space-3)}
+.student-row{gap:var(--space-2);padding:var(--space-2);margin-bottom:var(--space-1)}
+.student-actions{gap:var(--space-1)}
+.testimonials{margin-top:var(--space-4)}
+.curriculum{gap:var(--space-1)}
+
+/* --- الاستدارة والظل: مستويات قليلة واضحة --- */
+.primary-btn,.secondary-btn,.login-nav-btn,.theme-btn,.logo-icon,.card-badge,
+.lesson-row,.student-row,.form-status,.input-group input[type=file]::file-selector-button{border-radius:var(--radius-sm)}
+.card,.card-media{border-radius:var(--radius-lg)}
+.card-media{border-radius:var(--radius-lg) var(--radius-lg) 0 0}
+.contact-option,.contact-card,.contact-logo,.hero-image img,.track-playlist,
+.track-player,.player-frame,.pending-box,.track-empty{border-radius:var(--radius-lg)}
+.page-login .form-container,.page-login .image-overlay{border-radius:var(--radius-lg)}
+.strength-bar{border-radius:999px}
+.card,.contact-option,.hero-image img,.contact-logo{box-shadow:var(--shadow-1)}
+.card:hover,.contact-option:hover{box-shadow:var(--shadow-2)}
+/* حالة التعطيل مستوى واحد */
+.auth-btn:disabled,.lesson-nav button:disabled,.student-actions button:disabled{opacity:.5}
+
+@media(max-width:850px){
+  .nav-links{gap:var(--space-2);padding:var(--space-2)}
+}
+@media(max-width:560px){
+  .navbar{gap:var(--space-1)}
+  .login-nav-btn{font-size:var(--fs-small)}
+  .hero{padding:var(--space-3) 0} /* نصف مسافة القسم، لا قيمة بينية */
+  .section-title{font-size:var(--fs-title)} /* 24 = 1.5x الجسم حتى على الجوال */
+  .hero-text p{font-size:var(--fs-body)}
+  .card{padding:var(--space-2)}
+  .card-media{margin:calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) var(--space-2)}
+}
+@media(max-width:900px){
+  .page-login .auth-form-side{padding:var(--space-3) var(--space-2)}
+  .page-login .form-container{padding:var(--space-3) var(--space-2);border-radius:var(--radius-lg)}
+}
+@media(max-width:420px){
+  .page-login .auth-form-side{padding:var(--space-2) var(--space-1)}
+  .page-login .form-container{padding:var(--space-3) var(--space-2)}
+  .page-login .form-container h1{font-size:var(--fs-title)}
+}
+
 /* ===== نعومة آيفون (2026-12-21) =====
    ست تفاصيل، حيث تناسب فقط، فوق الحركات الحالية لا بدلها:
    1) لمس فوري: manipulation يلغي تأخير النقر المزدوج، ولا وميض رمادي،
