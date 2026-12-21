@@ -46,7 +46,7 @@ function corsHeaders(env, req) {
     .split(",").map((s) => s.trim());
   return {
     "Access-Control-Allow-Origin": allowed.includes(origin) ? origin : allowed[0],
-    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
     "Access-Control-Allow-Headers": "Authorization,Content-Type,Range",
     "Access-Control-Expose-Headers": "Content-Range,Accept-Ranges,Content-Length",
     "Vary": "Origin",
@@ -112,6 +112,7 @@ function ensureSchema(env) {
         "ALTER TABLE stream_tokens ADD COLUMN client_hash TEXT",
         "ALTER TABLE videos ADD COLUMN youtube_id TEXT",
         "ALTER TABLE videos ADD COLUMN description TEXT",
+        "ALTER TABLE videos ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0",
       ]) {
         try { await env.DB.prepare(ddl).run(); }
         catch (e) { if (!/duplicate column|already exists/i.test(String(e && e.message || e))) throw e; }
@@ -298,7 +299,7 @@ async function dashboard(env, req, user) {
     const marks = visible.map(() => "?").join(",");
     const q = user.role === "admin"
       ? "SELECT id,track_id,title,size_bytes,created_at,youtube_id,description,description FROM videos WHERE status='ready' ORDER BY created_at ASC"
-      : `SELECT id,track_id,title,size_bytes,created_at,youtube_id FROM videos WHERE status='ready' AND track_id IN (${marks}) ORDER BY created_at ASC`;
+      : `SELECT id,track_id,title,size_bytes,created_at,youtube_id,description FROM videos WHERE status='ready' AND COALESCE(is_hidden,0)=0 AND track_id IN (${marks}) ORDER BY created_at ASC`;
     const stmt = env.DB.prepare(q);
     videos = (await (visible.length && user.role !== "admin" ? stmt.bind(...visible) : stmt).all()).results;
   }
@@ -410,14 +411,50 @@ async function listAdminVideos(env, req) {
   const { error } = await requireAdmin(env, req);
   if (error) return error;
   const { results } = await env.DB.prepare(
-    "SELECT id,title,track_id,status,created_at FROM videos ORDER BY created_at DESC").all();
+    "SELECT id,title,track_id,status,created_at,description,youtube_id,COALESCE(is_hidden,0) AS is_hidden FROM videos ORDER BY created_at DESC").all();
   return json(env, req, {
     videos: results.map((v) => ({
       id: v.id, title: v.title, trackId: v.track_id,
       trackTitle: (TRACKS.find((t) => t.id === v.track_id) || {}).title || v.track_id,
-      status: v.status, createdAt: v.created_at,
+      status: v.status, createdAt: v.created_at, description: v.description || "",
+      youtubeId: v.youtube_id || null, hidden: !!v.is_hidden,
     })),
   });
+}
+
+
+async function updateVideo(env, req, id) {
+  const { error } = await requireAdmin(env, req);
+  if (error) return error;
+  const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(id).first();
+  if (!video) return fail(env, req, 404, "الدرس غير موجود.");
+  const b = await body(req);
+  const title = String(b.title ?? video.title).trim();
+  const description = String(b.description ?? video.description ?? "").trim().slice(0, 500);
+  const trackId = String(b.trackId ?? video.track_id);
+  if (!title) return fail(env, req, 400, "اكتب عنوان الدرس.");
+  if (!TRACKS.some((t) => t.id === trackId)) return fail(env, req, 400, "اختر مساراً صحيحاً.");
+  let youtubeId = video.youtube_id, r2Key = video.r2_key, contentType = video.content_type;
+  if (b.youtube !== undefined && String(b.youtube).trim()) {
+    const m = String(b.youtube).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|^)([\w-]{11})(?:[?&/]|$)/);
+    if (!m) return fail(env, req, 400, "رابط يوتيوب غير صحيح.");
+    youtubeId = m[1]; r2Key = "youtube:" + m[1]; contentType = "video/youtube";
+  }
+  await env.DB.prepare(
+    "UPDATE videos SET title=?,description=?,track_id=?,youtube_id=?,r2_key=?,content_type=? WHERE id=?")
+    .bind(title, description || null, trackId, youtubeId, r2Key, contentType, id).run();
+  return json(env, req, { ok: true, message: "حُفظ تعديل الدرس." });
+}
+
+async function setVideoVisibility(env, req, id) {
+  const { error } = await requireAdmin(env, req);
+  if (error) return error;
+  const b = await body(req);
+  const hidden = b.hidden ? 1 : 0;
+  const res = await env.DB.prepare("UPDATE videos SET is_hidden=? WHERE id=?").bind(hidden, id).run();
+  if (!res.meta || !res.meta.changes) return fail(env, req, 404, "الدرس غير موجود.");
+  return json(env, req, { ok: true, hidden: !!hidden,
+    message: hidden ? "أُخفي الدرس عن الطلاب." : "أصبح الدرس ظاهراً للطلاب." });
 }
 
 async function deleteVideo(env, req, id) {
@@ -440,6 +477,7 @@ async function deleteVideo(env, req, id) {
 async function canWatch(env, user, video) {
   if ((user.status || "approved") === "rejected") return false;
   if (user.role === "admin") return true;
+  if (video.is_hidden) return false;
   const row = await env.DB.prepare(
     `SELECT 1 AS ok FROM access_grants g JOIN enrollments e
        ON e.user_id=g.user_id AND e.track_id=g.track_id
@@ -509,8 +547,8 @@ async function stream(env, req, url, id) {
      JOIN videos v ON v.id=st.video_id
      JOIN sessions s ON s.token_hash=st.session_hash AND s.user_id=st.user_id AND s.expires_at>?
      WHERE st.token_hash=? AND st.expires_at>? AND COALESCE(u.status,'approved')<>'rejected'
-       AND (u.role='admin' OR EXISTS (SELECT 1 FROM access_grants g
-         WHERE g.user_id=u.id AND g.track_id=v.track_id AND g.revoked_at IS NULL))`)
+       AND (u.role='admin' OR (COALESCE(v.is_hidden,0)=0 AND EXISTS (SELECT 1 FROM access_grants g
+         WHERE g.user_id=u.id AND g.track_id=v.track_id AND g.revoked_at IS NULL)))`)
     .bind(now(), await sha256(t), now()).first();
   // الرابط مربوط بجلسة صاحبه وبصمة جهازه/شبكته: مشاركته خارجها لا تعمل،
   // وتسجيل الخروج أو استبدال الجلسة يقتله فورًا. الروابط القديمة بلا بصمة
@@ -753,7 +791,10 @@ export default {
       if (path === "/api/admin/videos/part" && req.method === "PUT") return uploadPart(env, req, url);
       if (path === "/api/admin/videos/complete" && req.method === "POST") return uploadComplete(env, req);
       if (path === "/api/admin/videos/abort" && req.method === "POST") return uploadAbort(env, req);
+      const videoVis = path.match(/^\/api\/admin\/videos\/([\w-]+)\/visibility$/);
+      if (videoVis && req.method === "POST") return setVideoVisibility(env, req, videoVis[1]);
       const videoDelete = path.match(/^\/api\/admin\/videos\/([\w-]+)$/);
+      if (videoDelete && req.method === "PATCH") return updateVideo(env, req, videoDelete[1]);
       if (videoDelete && req.method === "DELETE") return deleteVideo(env, req, videoDelete[1]);
 
       const user = await currentUser(env, req);

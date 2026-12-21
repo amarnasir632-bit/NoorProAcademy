@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS videos (
   status TEXT NOT NULL DEFAULT 'uploading',
   youtube_id TEXT,
   description TEXT,
+  is_hidden INTEGER NOT NULL DEFAULT 0,
   uploaded_by TEXT NOT NULL REFERENCES users(id),
   created_at INTEGER NOT NULL
 );

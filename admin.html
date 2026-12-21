@@ -65,7 +65,7 @@
       <section class="tab-panel" id="tab-lessons">
       <section class="admin-section" aria-labelledby="lessonsTitle">
         <h2 id="lessonsTitle">الدروس الحالية</h2>
-        <p class="tab-help">هذه كل الدروس الموجودة. لحذف درس اضغط «حذف الدرس» بجانبه.</p>
+        <p class="tab-help">هذه كل الدروس. «تعديل» لتغيير العنوان والوصف والرابط والمسار، و«إخفاء» يخفي الدرس عن الطلاب بدون حذفه.</p>
         <div id="lessonsList"><p class="track-empty">جارٍ تحميل الدروس...</p></div>
         <div class="form-status" id="lessonsStatus" role="status" aria-live="polite"></div>
       </section>
@@ -280,7 +280,7 @@ async function loadLessons() {
   const box = $("lessonsList");
   try {
     const data = await api("/api/admin/videos");
-    $("ovLessons").textContent = data.videos.filter((v) => v.status === "ready").length;
+    $("ovLessons").textContent = data.videos.filter((v) => v.status === "ready" && !v.hidden).length;
     if (!data.videos.length) {
       box.innerHTML = '<p class="track-empty">لا توجد دروس مرفوعة بعد.</p>';
       return;
@@ -288,15 +288,60 @@ async function loadLessons() {
     box.innerHTML = data.videos.map((v) => `
       <div class="student-row" data-id="${esc(v.id)}">
         <div class="student-info">
-          <strong>${esc(v.title)}</strong>
-          <small>${esc(v.trackTitle)} · ${v.status === "ready" ? "ظاهر للطلاب" : "رفع غير مكتمل"}
+          <strong>${esc(v.title)}${v.hidden ? ' <span class="badge">مخفي</span>' : ''}</strong>
+          <small>${esc(v.trackTitle)} · ${v.status !== "ready" ? "رفع غير مكتمل" : v.hidden ? "مخفي عن الطلاب" : "ظاهر للطلاب"}
             · ${new Date(v.createdAt * 1000).toLocaleString("ar")}</small>
         </div>
         <div class="student-actions">
+          <button type="button" class="secondary-btn edit-lesson-btn">تعديل</button>
+          <button type="button" class="secondary-btn vis-lesson-btn">${v.hidden ? "إظهار" : "إخفاء"}</button>
           <button type="button" class="secondary-btn delete-lesson-btn">حذف الدرس</button>
         </div>
+        <form class="edit-lesson-form" hidden style="width:100%">
+          <div class="input-group"><label>عنوان الدرس</label>
+            <input type="text" class="ed-title" value="${esc(v.title)}" required></div>
+          <div class="input-group"><label>وصف الدرس (اختياري)</label>
+            <input type="text" class="ed-desc" value="${esc(v.description || "")}"></div>
+          <div class="input-group"><label>المسار</label>
+            <select class="ed-track">
+              <option value="english" ${v.trackId==="english"?"selected":""}>اللغة الإنجليزية</option>
+              <option value="arabic" ${v.trackId==="arabic"?"selected":""}>اللغة العربية</option>
+              <option value="computer" ${v.trackId==="computer"?"selected":""}>الحاسوب</option>
+            </select></div>
+          ${v.youtubeId ? `<div class="input-group"><label>رابط يوتيوب</label>
+            <input type="url" class="big-url ed-yt" value="https://youtu.be/${esc(v.youtubeId)}"></div>` : ""}
+          <button type="submit" class="auth-btn">حفظ التعديل</button>
+        </form>
       </div>`).join("");
     box.querySelectorAll(".student-row").forEach((row) => {
+      const form = row.querySelector(".edit-lesson-form");
+      row.querySelector(".edit-lesson-btn").addEventListener("click", () => { form.hidden = !form.hidden; });
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          const yt = row.querySelector(".ed-yt");
+          const res = await api(`/api/admin/videos/${row.dataset.id}`, { method: "PATCH",
+            body: JSON.stringify({ title: row.querySelector(".ed-title").value.trim(),
+              description: row.querySelector(".ed-desc").value.trim(),
+              trackId: row.querySelector(".ed-track").value,
+              ...(yt ? { youtube: yt.value.trim() } : {}) }) });
+          lessonsStatus("success", res.message || "حُفظ التعديل.");
+          await loadLessons();
+        } catch (err) { lessonsStatus("error", err.message || "تعذر حفظ التعديل."); }
+      });
+      row.querySelector(".vis-lesson-btn").addEventListener("click", async (e) => {
+        const hide = e.target.textContent.trim() === "إخفاء";
+        e.target.disabled = true;
+        try {
+          const res = await api(`/api/admin/videos/${row.dataset.id}/visibility`, { method: "POST",
+            body: JSON.stringify({ hidden: hide }) });
+          lessonsStatus("success", res.message || "تم.");
+          await loadLessons();
+        } catch (err) {
+          lessonsStatus("error", err.message || "تعذر تغيير ظهور الدرس.");
+          e.target.disabled = false;
+        }
+      });
       row.querySelector(".delete-lesson-btn").addEventListener("click", async (e) => {
         const title = row.querySelector("strong").textContent;
         if (!confirm(`حذف درس «${title}» نهائيًا من الموقع والتخزين؟ لا يمكن التراجع.`)) return;
