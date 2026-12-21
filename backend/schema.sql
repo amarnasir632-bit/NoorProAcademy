@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
   status_updated_by TEXT,
   google_sub TEXT,
   chosen_track_id TEXT,
+  student_number TEXT,
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
@@ -63,3 +64,5 @@ CREATE TABLE IF NOT EXISTS access_audit (
   action TEXT NOT NULL, actor_id TEXT, created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_access_audit_user ON access_audit(user_id, created_at);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_student_number ON users(student_number) WHERE student_number IS NOT NULL;

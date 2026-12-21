@@ -360,6 +360,8 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
     }
     const nameEl = $("userName");
     if (nameEl) nameEl.textContent = data.user.name || data.user.email;
+    const numEl = $("studentNumber");
+    if (numEl && data.user.studentNumber) numEl.textContent = "رقم الطالب: " + data.user.studentNumber;
     const adminLink = $("adminLink");
     if (adminLink && data.user.role === "admin") adminLink.style.display = "";
 

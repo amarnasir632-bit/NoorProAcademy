@@ -95,6 +95,8 @@ function ensureSchema(env) {
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_users_status_created ON users(status, created_at)",
         "ALTER TABLE users ADD COLUMN chosen_track_id TEXT",
+        "ALTER TABLE users ADD COLUMN student_number TEXT",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_student_number ON users(student_number) WHERE student_number IS NOT NULL",
         `CREATE TABLE IF NOT EXISTS access_grants (
            user_id TEXT NOT NULL REFERENCES users(id), track_id TEXT NOT NULL,
            granted_by TEXT, granted_at INTEGER NOT NULL,
@@ -117,6 +119,14 @@ function ensureSchema(env) {
       // مبدأ الإسناد: المعتمدون قبل هذا التغيير يبقون ممنوحين لكل المسارات،
       // والمعلّقون بلا أهلية. INSERT OR IGNORE يجعلها آمنة عند التكرار ولا
       // يعيد منح من سُحبت أهليته (الصف موجود وrevoked_at مضبوط).
+      // رقم طالب ذو معنى: NOR + سنة التسجيل + شهره + 4 عشوائية فريدة
+      const unnumbered = (await env.DB.prepare(
+        "SELECT id,created_at FROM users WHERE role='student' AND student_number IS NULL ORDER BY created_at ASC, rowid ASC").all()).results;
+      for (const u of unnumbered) {
+        const num = await nextStudentNumber(env, u.created_at);
+        await env.DB.prepare("UPDATE users SET student_number=? WHERE id=? AND student_number IS NULL")
+          .bind(num, u.id).run();
+      }
       for (const t of TRACKS)
         await env.DB.prepare(
           `INSERT OR IGNORE INTO access_grants(user_id,track_id,granted_by,granted_at)
@@ -133,7 +143,7 @@ async function currentUser(env, req) {
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!token) return null;
   const row = await env.DB.prepare(
-    `SELECT u.id,u.first_name,u.last_name,u.email,u.role,u.status,u.chosen_track_id,
+    `SELECT u.id,u.first_name,u.last_name,u.email,u.role,u.status,u.chosen_track_id,u.student_number,
             s.token_hash AS session_hash FROM sessions s
      JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`)
     .bind(await sha256(token), now()).first();
@@ -144,6 +154,7 @@ const publicUser = (u) => ({
   firstName: u.first_name, lastName: u.last_name, email: u.email, role: u.role,
   status: u.status || "approved",
   chosenTrackId: u.chosen_track_id || null,
+  studentNumber: u.student_number || null,
   grantedTracks: u.grantedTracks || [],
 });
 async function grantedTracks(env, user) {
@@ -201,6 +212,19 @@ async function validAdminCode(env, code) {
   return timingSafeEqual(await sha256(String(code)), await sha256(secret));
 }
 
+async function nextStudentNumber(env, createdAtSec) {
+  const d = createdAtSec ? new Date(createdAtSec * 1000) : new Date();
+  const yy = String(d.getUTCFullYear()).slice(-2);
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  for (let i = 0; i < 50; i++) {
+    const rand = String(Math.floor(Math.random() * 10000)).padStart(4, "0");
+    const num = "NOR" + yy + mm + rand;
+    const exists = await env.DB.prepare(
+      "SELECT id FROM users WHERE student_number=?").bind(num).first();
+    if (!exists) return num;
+  }
+  throw new Error("student number generation failed");
+}
 async function signup(env, req) {
   const b = await body(req);
   const firstName = String(b.firstName || "").trim();
@@ -226,10 +250,12 @@ async function signup(env, req) {
   const role = adminEmail ? "admin" : "student";
   const status = role === "admin" ? "approved" : "pending";
   await env.DB.prepare(
-    "INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,status,chosen_track_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+    "INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,status,chosen_track_id,student_number,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
     .bind(id, firstName, lastName, email, hash, salt, role, status,
-      role === "student" ? trackId : null, now()).run();
-  const user = { id, first_name: firstName, last_name: lastName, email, role, status,
+      role === "student" ? trackId : null,
+      role === "student" ? await nextStudentNumber(env) : null, now()).run();
+  const created = await env.DB.prepare("SELECT student_number FROM users WHERE id=?").bind(id).first();
+  const user = { id, first_name: firstName, last_name: lastName, email, role, status, student_number: created && created.student_number,
     chosen_track_id: role === "student" ? trackId : null, grantedTracks: [] };
   // مبدأ الإسناد: الحساب يعمل ويدخل فورًا، والدروس مقفولة حتى تمنح الإدارة الأهلية
   return json(env, req, {
@@ -522,7 +548,7 @@ async function listStudents(env, req, url) {
   const status = ["pending", "approved", "rejected"].includes(url.searchParams.get("status"))
     ? url.searchParams.get("status") : null;
   const rows = (await env.DB.prepare(
-    `SELECT id,first_name,last_name,email,role,status,chosen_track_id,created_at FROM users
+    `SELECT id,first_name,last_name,email,role,status,chosen_track_id,student_number,created_at FROM users
      WHERE role='student' ${status ? "AND COALESCE(status,'approved')=?" : ""}
      ORDER BY created_at ASC`)
     .bind(...(status ? [status] : [])).all()).results;

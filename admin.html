@@ -56,6 +56,7 @@
       <section class="admin-section" aria-labelledby="pendingTitle">
         <h2 id="pendingTitle">الطلاب وأهلية الوصول</h2>
         <p class="subtitle">الطالب يسجل ويدخل حسابه، والدروس لا تفتح إلا بعد منحك أهلية الوصول لمساره. يمكنك سحبها في أي وقت.</p>
+        <input id="studentSearch" type="search" placeholder="ابحث بالاسم أو رقم الطالب (مثال NOR26128473)" style="width:100%;padding:14px;font-size:18px;margin:12px 0;border-radius:12px">
         <div id="pendingStudents"><p class="track-empty">جارٍ تحميل الطلاب...</p></div>
         <div id="accessAudit"></div>
         <div class="form-status" id="studentsStatus" role="status" aria-live="polite"></div>
@@ -188,6 +189,7 @@ async function loadPendingStudents() {
       <div class="student-row" data-id="${esc(st.id)}">
         <div class="student-info">
           <strong>${esc(st.name)}</strong>
+          <span>رقم الطالب: <b dir="ltr">${esc(st.studentNumber || "—")}</b></span>
           <span dir="ltr">${esc(st.email)}</span>
           <small>المسار المختار: ${esc((tracks.find((t) => t.id === st.chosenTrackId) || {}).title || "—")}
             · ${new Date(st.createdAt * 1000).toLocaleString("ar")}</small>
@@ -206,6 +208,16 @@ async function loadPendingStudents() {
           <button type="button" class="secondary-btn reset-pw-btn">إعادة تعيين كلمة المرور</button>
         </div>
       </div>`).join("");
+      const searchBox = $("studentSearch");
+      if (searchBox && !searchBox.dataset.bound) {
+        searchBox.dataset.bound = "1";
+        searchBox.addEventListener("input", () => {
+          const q = searchBox.value.trim().toLowerCase();
+          box.querySelectorAll(".student-row").forEach((r) => {
+            r.style.display = !q || r.textContent.toLowerCase().includes(q) ? "" : "none";
+          });
+        });
+      }
       box.querySelectorAll(".student-row").forEach((row) => {
         const resetBtn = row.querySelector(".reset-pw-btn");
         if (resetBtn) resetBtn.addEventListener("click", async () => {
