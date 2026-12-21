@@ -698,6 +698,57 @@ async function setStaffRole(env, req, id) {
   return json(env, req, { ok: true, message: "تغيّر الدور، وسيسجل صاحبه دخوله من جديد." });
 }
 
+
+// ---- روابط دعوة الأدوار (مدير عام فقط، استعمال واحد، 48 ساعة) ----
+async function ensureInvites(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS staff_invites(
+    id TEXT PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL, role TEXT NOT NULL,
+    created_by TEXT, expires_at INTEGER NOT NULL, used_at INTEGER, created_at INTEGER NOT NULL)`).run();
+}
+async function createInvite(env, req) {
+  const { user, error } = await requireAdmin(env, req);
+  if (error) return error;
+  const b = await body(req);
+  const role = ["admin","registrar","teacher"].includes(b.role) ? b.role : null;
+  if (!role) return fail(env, req, 400, "اختر الدور: مدير عام أو مسجل أو أستاذ.");
+  await ensureInvites(env);
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
+  const expiresAt = now() + 48 * 3600;
+  await env.DB.prepare("INSERT INTO staff_invites(id,token_hash,role,created_by,expires_at,created_at) VALUES(?,?,?,?,?,?)")
+    .bind(uid(), await sha256(token), role, user.id, expiresAt, now()).run();
+  return json(env, req, { ok: true, token, role, expiresAt,
+    message: "أُنشئ رابط الدعوة. صالح 48 ساعة ولمرة واحدة." }, 201);
+}
+async function acceptInvite(env, req) {
+  const b = await body(req);
+  const token = String(b.token || "").trim();
+  const name = String(b.name || "").trim().split(/\s+/).filter(Boolean);
+  const email = String(b.username || b.email || "").trim().toLowerCase();
+  const password = String(b.password || "");
+  if (!token) return fail(env, req, 400, "رابط الدعوة ناقص.");
+  if (name.length < 1 || !validName(name[0])) return fail(env, req, 400, "اكتب اسمك.");
+  if (!validEmail(email)) return fail(env, req, 400, "اسم المستخدم يجب أن يكون بريداً إلكترونياً صحيحاً.");
+  if (!validPassword(password)) return fail(env, req, 400, PASSWORD_MSG);
+  await ensureInvites(env);
+  const inv = await env.DB.prepare(
+    "SELECT * FROM staff_invites WHERE token_hash=? AND used_at IS NULL AND expires_at>?")
+    .bind(await sha256(token), now()).first();
+  if (!inv) return fail(env, req, 410, "رابط الدعوة منتهٍ أو مستعمل. اطلب رابطاً جديداً من المدير العام.");
+  const exists = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
+  if (exists) return fail(env, req, 409, "يوجد حساب باسم المستخدم هذا أصلاً.");
+  const claim = await env.DB.prepare(
+    "UPDATE staff_invites SET used_at=? WHERE id=? AND used_at IS NULL").bind(now(), inv.id).run();
+  if (!claim.meta || !claim.meta.changes)
+    return fail(env, req, 410, "رابط الدعوة مستعمل. اطلب رابطاً جديداً.");
+  const { hash, salt } = await hashPassword(password);
+  const id = uid();
+  await env.DB.prepare(
+    "INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,status,created_at) VALUES(?,?,?,?,?,?,?,'approved',?)")
+    .bind(id, name[0], name.slice(1).join(" ") || "-", email, hash, salt, inv.role, now()).run();
+  return json(env, req, { ok: true, role: inv.role,
+    message: "أُنشئ حسابك. سجل دخولك باسم المستخدم وكلمة المرور." }, 201);
+}
+
 // ---- Student access eligibility (admin, مبدأ الإسناد) ----
 async function listStudents(env, req, url) {
   const { error } = await requireStudents(env, req);
@@ -893,6 +944,8 @@ export default {
 
       if (path === "/api/admin/staff" && req.method === "GET") return listStaff(env, req);
       if (path === "/api/admin/staff" && req.method === "POST") return createStaff(env, req);
+      if (path === "/api/admin/staff/invite" && req.method === "POST") return createInvite(env, req);
+      if (path === "/api/auth/invite/accept" && req.method === "POST") return acceptInvite(env, req);
       const staffRole = path.match(/^\/api\/admin\/staff\/([\w-]+)\/role$/);
       if (staffRole && req.method === "POST") return setStaffRole(env, req, staffRole[1]);
       if (path === "/api/admin/students" && req.method === "GET") return listStudents(env, req, url);

@@ -133,7 +133,7 @@
         <p class="tab-help">المدير العام: كل شيء. المسجل: الطلاب فقط. الأستاذ: الدروس فقط.</p>
         <div id="staffList"><p class="track-empty">جارٍ تحميل الحسابات...</p></div>
         <form id="staffForm" novalidate>
-          <h3>إنشاء حساب جديد</h3>
+          <h3>إضافة حساب يدوياً</h3>
           <div class="input-group"><label>الاسم الأول</label><input type="text" id="stFirst" required></div>
           <div class="input-group"><label>اسم العائلة</label><input type="text" id="stLast" required></div>
           <div class="input-group"><label>البريد الإلكتروني</label><input type="email" id="stEmail" required></div>
@@ -144,8 +144,22 @@
               <option value="registrar">مسجل — الطلاب فقط</option>
               <option value="admin">مدير عام — كل شيء</option>
             </select></div>
-          <button type="submit" class="auth-btn">إنشاء الحساب</button>
+          <button type="submit" class="auth-btn">إضافة حساب يدوياً</button>
           <div class="form-status" id="staffStatus" role="status" aria-live="polite"></div>
+        </form>
+        <form id="inviteForm" novalidate>
+          <h3>إنشاء رابط دعوة</h3>
+          <p class="tab-help">اختر الدور وأنشئ رابطاً ترسله للشخص، وهو يدخل اسمه واسم المستخدم وكلمة المرور بنفسه. الرابط صالح 48 ساعة ولمرة واحدة.</p>
+          <div class="input-group"><label>الدور</label>
+            <select id="invRole">
+              <option value="teacher">أستاذ — الدروس فقط</option>
+              <option value="registrar">مسجل — الطلاب فقط</option>
+              <option value="admin">مدير عام — كل شيء</option>
+            </select></div>
+          <button type="submit" class="auth-btn">إنشاء رابط دعوة</button>
+          <div class="input-group" id="inviteLinkBox" hidden><label>رابط الدعوة — انسخه وأرسله</label>
+            <input type="text" id="inviteLink" readonly dir="ltr"></div>
+          <div class="form-status" id="inviteStatus" role="status" aria-live="polite"></div>
         </form>
       </section>
       </div>
@@ -497,6 +511,25 @@ $("staffForm").addEventListener("submit", async (e) => {
   } catch (err) {
     $("staffStatus").className = "form-status show error";
     $("staffStatus").textContent = err.message || "تعذر إنشاء الحساب.";
+  }
+});
+
+$("inviteForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const res = await api("/api/admin/staff/invite", { method: "POST",
+      body: JSON.stringify({ role: $("invRole").value }) });
+    const link = location.origin + location.pathname.replace(/admin\.html$/, "") +
+      "invite.html?token=" + encodeURIComponent(res.token);
+    $("inviteLink").value = link;
+    $("inviteLinkBox").hidden = false;
+    $("inviteLink").select();
+    try { await navigator.clipboard.writeText(link); } catch (_) {}
+    $("inviteStatus").className = "form-status show success";
+    $("inviteStatus").textContent = "أُنشئ الرابط واتنسخ. صالح 48 ساعة ولمرة واحدة.";
+  } catch (err) {
+    $("inviteStatus").className = "form-status show error";
+    $("inviteStatus").textContent = err.message || "تعذر إنشاء رابط الدعوة.";
   }
 });
 /* لا تظهر أي أداة إدارة (طلاب/دروس/رفع) إلا بعد تأكيد الخادم أن الحساب إدارة */
