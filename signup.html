@@ -21,6 +21,12 @@
       <p class="subtitle">أنشئ حسابك واختر مسارك، وتفتح الدروس بعد منح الإدارة أهلية الوصول.</p>
 
       <form id="signupForm" novalidate>
+        <ol class="signup-steps" aria-label="خطوات إنشاء الحساب">
+          <li class="is-active" data-step-dot="1"><span>1</span>الاسم والبريد</li>
+          <li data-step-dot="2"><span>2</span>كلمة المرور</li>
+          <li data-step-dot="3"><span>3</span>المسار</li>
+        </ol>
+        <section class="signup-panel" data-step="1">
         <div class="row">
           <div class="input-group">
             <label for="firstName">الاسم الأول</label>
@@ -37,6 +43,9 @@
           <input type="email" id="email" name="email" placeholder="example@email.com" autocomplete="email" required>
         </div>
 
+          <button type="button" class="auth-btn step-next" data-next="2">التالي</button>
+        </section>
+        <section class="signup-panel" data-step="2" hidden>
         <div class="input-group">
           <div class="password-wrapper pw-float">
             <input type="password" id="password" name="password" placeholder=" " autocomplete="new-password" minlength="8" required data-premium-password>
@@ -52,15 +61,15 @@
           <span id="matchMsg" aria-live="polite"></span>
         </div>
 
-        <div class="input-group">
-          <label for="trackId">مسارك التعليمي</label>
-          <select id="trackId" name="trackId" required>
-            <option value="">اختر مسارك...</option>
-            <option value="english">اللغة الإنجليزية</option>
-            <option value="arabic">اللغة العربية</option>
-            <option value="computer">الحاسوب</option>
-          </select>
-        </div>
+          <div class="step-nav"><button type="button" class="step-back" data-back="1">رجوع</button><button type="button" class="auth-btn step-next" data-next="3">التالي</button></div>
+        </section>
+        <section class="signup-panel" data-step="3" hidden>
+        <fieldset class="track-boxes">
+          <legend>مسارك التعليمي</legend>
+          <label class="track-box"><input type="radio" name="trackId" value="english" required><span class="track-box-title">اللغة الإنجليزية</span><span>من الصفر حتى الاحتراف</span></label>
+          <label class="track-box"><input type="radio" name="trackId" value="arabic"><span class="track-box-title">اللغة العربية</span><span>قراءة وكتابة وتعبير</span></label>
+          <label class="track-box"><input type="radio" name="trackId" value="computer"><span class="track-box-title">الحاسوب</span><span>مهارات رقمية عملية</span></label>
+        </fieldset>
 
         <p class="switch-text"><button type="button" id="adminSignupToggle" class="link-btn">تسجيل إدارة الأكاديمية</button></p>
         <div class="input-group" id="adminCodeGroup" hidden>
@@ -73,7 +82,8 @@
           <label for="terms">أوافق على <a href="terms.html" target="_blank" rel="noopener">الشروط والأحكام</a> و <a href="privacy.html" target="_blank" rel="noopener">سياسة الخصوصية</a></label>
         </div>
 
-        <button type="submit" class="auth-btn">إنشاء حساب</button>
+        <div class="step-nav"><button type="button" class="step-back" data-back="2">رجوع</button><button type="submit" class="auth-btn">إنشاء حساب</button></div>
+        </section>
         <div class="form-status" id="formStatus" role="status" aria-live="polite"></div>
 
         <div class="divider google-divider" hidden><span>أو</span></div>

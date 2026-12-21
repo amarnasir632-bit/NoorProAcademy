@@ -203,6 +203,31 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
   })();
   // نسيت كلمة المرور: رابط واتساب مباشر للإدارة (لا خدمة بريد بعد)
 
+
+  /* خطوات إنشاء الحساب الثلاث */
+  let curStep=1;
+  const goStep=(n)=>{curStep=n;
+    form.querySelectorAll(".signup-panel").forEach(el=>el.hidden=+el.dataset.step!==n);
+    form.querySelectorAll("[data-step-dot]").forEach(el=>el.classList.toggle("is-active",+el.dataset.stepDot<=n));
+    const first=form.querySelector(`.signup-panel[data-step="${n}"] input:not([type=radio]):not([type=checkbox])`);
+    if(first) first.focus({preventScroll:true});
+  };
+  const nameOk2=(v)=>v.trim().length>=1&&v.trim().length<=40&&!/[<>]/.test(v);
+  const validStep=(n)=>{
+    if(n===1){
+      if(!nameOk2($("firstName").value)){showStatus("error","يرجى إدخال الاسم الأول صحيحًا.");$("firstName").focus();return false;}
+      if(!nameOk2($("lastName").value)){showStatus("error","يرجى إدخال الاسم الأخير صحيحًا.");$("lastName").focus();return false;}
+      if(!$("email").checkValidity()){showStatus("error","يرجى إدخال بريد إلكتروني صحيح.");$("email").focus();return false;}
+    }
+    if(n===2){
+      if(!passwordOk(password.value)){showStatus("error","كلمة المرور ضعيفة أو شائعة. اختر 8 أحرف على الأقل تجمع نوعين: حروف وأرقام أو رموز.");password.focus();return false;}
+      if(password.value!==confirmPassword.value){showStatus("error","كلمات المرور غير متطابقة.");confirmPassword.focus();return false;}
+    }
+    clearStatus(); return true;
+  };
+  form.querySelectorAll("[data-next]").forEach(b=>b.addEventListener("click",()=>{if(validStep(curStep))goStep(+b.dataset.next);}));
+  form.querySelectorAll("[data-back]").forEach(b=>b.addEventListener("click",()=>goStep(+b.dataset.back)));
+  form.addEventListener("keydown",(e)=>{if(e.key==="Enter"&&curStep<3&&e.target.tagName!=="TEXTAREA"){e.preventDefault();if(validStep(curStep))goStep(curStep+1);}});
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     clearStatus();
@@ -235,7 +260,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
   setupGoogleButton();
   // اختيار المسار مسبقًا من زر «سجّل في المسار» (?track=english)
   const wanted = new URLSearchParams(location.search).get("track");
-  if (wanted && ["english", "arabic", "computer"].includes(wanted)) $("trackId").value = wanted;
+  if (wanted && ["english", "arabic", "computer"].includes(wanted)) { const r=form.querySelector(`input[name="trackId"][value="${wanted}"]`); if(r) r.checked=true; }
   // رمز الإدارة مخفي خلف رابط، لا يظهر للطالب العادي
   const adminToggle = $("adminSignupToggle");
   if (adminToggle) adminToggle.addEventListener("click", () => {
@@ -262,6 +287,31 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
   password.addEventListener("input", updateMatch);
   confirmPassword.addEventListener("input", updateMatch);
 
+
+  /* خطوات إنشاء الحساب الثلاث */
+  let curStep=1;
+  const goStep=(n)=>{curStep=n;
+    form.querySelectorAll(".signup-panel").forEach(el=>el.hidden=+el.dataset.step!==n);
+    form.querySelectorAll("[data-step-dot]").forEach(el=>el.classList.toggle("is-active",+el.dataset.stepDot<=n));
+    const first=form.querySelector(`.signup-panel[data-step="${n}"] input:not([type=radio]):not([type=checkbox])`);
+    if(first) first.focus({preventScroll:true});
+  };
+  const nameOk2=(v)=>v.trim().length>=1&&v.trim().length<=40&&!/[<>]/.test(v);
+  const validStep=(n)=>{
+    if(n===1){
+      if(!nameOk2($("firstName").value)){showStatus("error","يرجى إدخال الاسم الأول صحيحًا.");$("firstName").focus();return false;}
+      if(!nameOk2($("lastName").value)){showStatus("error","يرجى إدخال الاسم الأخير صحيحًا.");$("lastName").focus();return false;}
+      if(!$("email").checkValidity()){showStatus("error","يرجى إدخال بريد إلكتروني صحيح.");$("email").focus();return false;}
+    }
+    if(n===2){
+      if(!passwordOk(password.value)){showStatus("error","كلمة المرور ضعيفة أو شائعة. اختر 8 أحرف على الأقل تجمع نوعين: حروف وأرقام أو رموز.");password.focus();return false;}
+      if(password.value!==confirmPassword.value){showStatus("error","كلمات المرور غير متطابقة.");confirmPassword.focus();return false;}
+    }
+    clearStatus(); return true;
+  };
+  form.querySelectorAll("[data-next]").forEach(b=>b.addEventListener("click",()=>{if(validStep(curStep))goStep(+b.dataset.next);}));
+  form.querySelectorAll("[data-back]").forEach(b=>b.addEventListener("click",()=>goStep(+b.dataset.back)));
+  form.addEventListener("keydown",(e)=>{if(e.key==="Enter"&&curStep<3&&e.target.tagName!=="TEXTAREA"){e.preventDefault();if(validStep(curStep))goStep(curStep+1);}});
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     clearStatus();
@@ -275,7 +325,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
     if (!passwordOk(password.value))
       return fail("كلمة المرور ضعيفة أو شائعة. اختر 8 أحرف على الأقل تجمع نوعين: حروف وأرقام أو رموز.", password);
     if (password.value !== confirmPassword.value) return fail("كلمات المرور غير متطابقة.", confirmPassword);
-    if (!$("trackId").value) return fail("اختر مسارك التعليمي لإنشاء الحساب.", $("trackId"));
+    const trackEl=form.querySelector('input[name="trackId"]:checked'); if (!trackEl) { goStep(3); return fail("اختر مسارك التعليمي لإنشاء الحساب.", form.querySelector('input[name="trackId"]')); }
     if (!$("terms").checked) return fail("يرجى الموافقة على الشروط والأحكام للمتابعة.", $("terms"));
 
     const btn = form.querySelector(".auth-btn");
@@ -288,7 +338,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
           lastName: $("lastName").value.trim(),
           email: $("email").value.trim(),
           password: password.value,
-          trackId: $("trackId").value,
+          trackId: trackEl.value,
           adminCode: ($("adminCode") ? $("adminCode").value.trim() : "") || undefined,
           deviceId: deviceId(),
           terms: true,

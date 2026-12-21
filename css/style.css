@@ -828,3 +828,24 @@ html{overscroll-behavior-y:auto}
     transition:none}
   .pw-dialog[open]{animation:none}
 }
+
+/* إنشاء حساب نور: ثلاث خطوات + مربعات المسار */
+.signup-steps{display:flex;gap:8px;list-style:none;padding:0;margin:0 0 24px}
+.signup-steps li{flex:1;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted,#6b7280);padding-bottom:8px;border-bottom:3px solid rgba(0,0,0,.08)}
+.signup-steps li span{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:rgba(0,0,0,.08);font-weight:700;flex:none}
+.signup-steps li.is-active{color:var(--green,#16a34a);border-bottom-color:var(--green,#16a34a)}
+.signup-steps li.is-active span{background:var(--green,#16a34a);color:#fff}
+.signup-panel[hidden]{display:none}
+.step-nav{display:flex;gap:16px;margin-top:16px}
+.step-nav .auth-btn{flex:1}
+.step-back{background:rgba(0,0,0,.06);border:0;border-radius:14px;padding:0 24px;font:inherit;font-weight:700;cursor:pointer;min-height:52px}
+.track-boxes{border:0;padding:0;margin:0 0 16px;display:grid;gap:16px}
+.track-boxes legend{font-weight:800;font-size:16px;margin-bottom:8px}
+.track-box{display:block;padding:16px;border-radius:16px;background:rgba(22,163,74,.06);cursor:pointer;transition:background .2s,transform .15s}
+.track-box:active{transform:scale(.985)}
+.track-box input{position:absolute;opacity:0}
+.track-box .track-box-title{display:block;font-weight:800;font-size:24px;line-height:1.3}
+.track-box span:last-child{color:var(--muted,#6b7280);font-size:14px}
+.track-box:has(input:checked){background:rgba(22,163,74,.16);outline:2px solid var(--green,#16a34a)}
+.track-box:has(input:focus-visible){outline:2px solid var(--green,#16a34a);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.track-box{transition:none}}
