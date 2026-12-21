@@ -145,24 +145,60 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
     const email = $("email"), password = $("password");
     if (!btn || !email || !password) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const MAX_JUMPS = 8;
-    let jumps = 0, hinted = false;
+    const MAX_JUMPS = 8, NEAR = 70; // يهرب قبل وصول المؤشر/اللمس
+    let jumps = 0, hinted = false, tx = 0, ty = 0, raf = 0;
+    // حركة transform فقط على الـcompositor: لا top/left ولا إعادة تخطيط
+    btn.style.transition = "transform 200ms cubic-bezier(.34,1.4,.64,1)";
     const valid = () => email.checkValidity() && password.value.length > 0;
-    const settle = () => { btn.style.transform = ""; jumps = 0; };
-    const flee = (event) => {
+    const settle = () => {
+      tx = ty = 0; jumps = 0;
+      btn.style.transform = "";
+      btn.style.willChange = "";
+    };
+    const flee = (px, py) => {
       if (valid() || btn.disabled) { settle(); return; }
       if (jumps >= MAX_JUMPS) return;
-      if (event.type === "touchstart") event.preventDefault();
-      jumps += 1;
       const box = form.getBoundingClientRect();
+      const r = btn.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      // الاتجاه بعيدًا عن المؤشر، مع انحراف عشوائي خفيف
+      let dx = cx - px, dy = cy - py;
+      const len = Math.hypot(dx, dy) || 1;
+      dx = dx / len + (Math.random() - .5) * .6;
+      dy = dy / len + (Math.random() - .5) * .6;
+      const step = 110;
+      // حدود داخل البطاقة: لا يخرج الزر عن النموذج
       const maxX = Math.max(0, (box.width - btn.offsetWidth) / 2);
-      const x = (Math.random() * 2 - 1) * Math.min(maxX, 90);
-      const y = (Math.random() * 2 - 1) * 46;
-      btn.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
+      const maxY = 56;
+      const nx = Math.max(-maxX, Math.min(maxX, tx + dx * step));
+      const ny = Math.max(-maxY, Math.min(maxY, ty + dy * step));
+      if (Math.abs(nx - tx) < 24 && Math.abs(ny - ty) < 24) return; // محاصَر: لا قفزة صغيرة مرتعشة
+      tx = nx; ty = ny; jumps += 1;
+      btn.style.willChange = "transform";
+      btn.style.transform = `translate3d(${tx.toFixed(0)}px, ${ty.toFixed(0)}px, 0)`;
       if (!hinted) { hinted = true; showStatus("info", "أدخل بريدك وكلمة المرور أولًا، وبعدها الزر بيقف ليك."); }
     };
-    btn.addEventListener("mouseenter", flee);
-    btn.addEventListener("touchstart", flee, { passive: false });
+    // اقتراب المؤشر: فحص مخفف بـrequestAnimationFrame
+    form.addEventListener("pointermove", (event) => {
+      if (event.pointerType === "touch" || raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (valid() || btn.disabled) return;
+        const r = btn.getBoundingClientRect();
+        const nearX = event.clientX > r.left - NEAR && event.clientX < r.right + NEAR;
+        const nearY = event.clientY > r.top - NEAR && event.clientY < r.bottom + NEAR;
+        if (nearX && nearY) flee(event.clientX, event.clientY);
+      });
+    });
+    btn.addEventListener("touchstart", (event) => {
+      if (valid() || btn.disabled) return;
+      const t = event.touches[0];
+      event.preventDefault();
+      flee(t.clientX, t.clientY);
+    }, { passive: false });
+    btn.addEventListener("transitionend", () => {
+      if (!tx && !ty) btn.style.willChange = "";
+    });
     form.addEventListener("input", () => { if (valid()) settle(); });
   })();
   // نسيت كلمة المرور: رابط واتساب مباشر للإدارة (لا خدمة بريد بعد)
