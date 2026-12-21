@@ -138,6 +138,33 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
   if (new URLSearchParams(location.search).get("reason") === "admin")
     showStatus("info", "سجّل دخولك أولًا للوصول إلى إدارة الأكاديمية.");
   form.addEventListener("input", clearStatus);
+  // زر الدخول الهارب: يجري من المؤشر واللمس ما دامت البيانات ناقصة،
+  // ويقف مكانه أول ما تكتمل. لوحة المفاتيح وقارئ الشاشة لا يتأثران.
+  (() => {
+    const btn = form.querySelector(".auth-btn");
+    const email = $("email"), password = $("password");
+    if (!btn || !email || !password) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const MAX_JUMPS = 8;
+    let jumps = 0, hinted = false;
+    const valid = () => email.checkValidity() && password.value.length > 0;
+    const settle = () => { btn.style.transform = ""; jumps = 0; };
+    const flee = (event) => {
+      if (valid() || btn.disabled) { settle(); return; }
+      if (jumps >= MAX_JUMPS) return;
+      if (event.type === "touchstart") event.preventDefault();
+      jumps += 1;
+      const box = form.getBoundingClientRect();
+      const maxX = Math.max(0, (box.width - btn.offsetWidth) / 2);
+      const x = (Math.random() * 2 - 1) * Math.min(maxX, 90);
+      const y = (Math.random() * 2 - 1) * 46;
+      btn.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
+      if (!hinted) { hinted = true; showStatus("info", "أدخل بريدك وكلمة المرور أولًا، وبعدها الزر بيقف ليك."); }
+    };
+    btn.addEventListener("mouseenter", flee);
+    btn.addEventListener("touchstart", flee, { passive: false });
+    form.addEventListener("input", () => { if (valid()) settle(); });
+  })();
   // نسيت كلمة المرور: رابط واتساب مباشر للإدارة (لا خدمة بريد بعد)
 
   form.addEventListener("submit", async (event) => {
