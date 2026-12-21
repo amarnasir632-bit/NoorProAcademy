@@ -483,7 +483,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
       list.innerHTML = lessons.length
         ? lessons.map((v, i) =>
             `<button type="button" class="lesson-row" data-video="${esc(v.id)}" data-title="${esc(v.title)}">
-               <span class="lesson-num">${i + 1}</span>
+               ${v.cover_key ? `<img src="${API_BASE}/api/videos/${esc(v.id)}/cover" alt="" style="width:64px;height:40px;object-fit:cover;border-radius:8px">` : `<span class="lesson-num">${i + 1}</span>`}
                <span class="lesson-name">${esc(v.title)}</span>
                <span class="lesson-play" aria-hidden="true">▶</span>
              </button>`).join("")

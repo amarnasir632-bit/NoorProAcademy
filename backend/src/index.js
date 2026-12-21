@@ -113,6 +113,7 @@ function ensureSchema(env) {
         "ALTER TABLE videos ADD COLUMN youtube_id TEXT",
         "ALTER TABLE videos ADD COLUMN description TEXT",
         "ALTER TABLE videos ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE videos ADD COLUMN cover_key TEXT",
       ]) {
         try { await env.DB.prepare(ddl).run(); }
         catch (e) { if (!/duplicate column|already exists/i.test(String(e && e.message || e))) throw e; }
@@ -298,8 +299,8 @@ async function dashboard(env, req, user) {
   if (visible.length || ["admin","teacher"].includes(user.role)) {
     const marks = visible.map(() => "?").join(",");
     const q = ["admin","teacher"].includes(user.role)
-      ? "SELECT id,track_id,title,size_bytes,created_at,youtube_id,description,description FROM videos WHERE status='ready' ORDER BY created_at ASC"
-      : `SELECT id,track_id,title,size_bytes,created_at,youtube_id,description FROM videos WHERE status='ready' AND COALESCE(is_hidden,0)=0 AND track_id IN (${marks}) ORDER BY created_at ASC`;
+      ? "SELECT id,track_id,title,size_bytes,created_at,youtube_id,description,cover_key FROM videos WHERE status='ready' ORDER BY created_at ASC"
+      : `SELECT id,track_id,title,size_bytes,created_at,youtube_id,description,cover_key FROM videos WHERE status='ready' AND COALESCE(is_hidden,0)=0 AND track_id IN (${marks}) ORDER BY created_at ASC`;
     const stmt = env.DB.prepare(q);
     videos = (await (visible.length && !["admin","teacher"].includes(user.role) ? stmt.bind(...visible) : stmt).all()).results;
   }
@@ -416,13 +417,13 @@ async function listAdminVideos(env, req) {
   const { error } = await requireLessons(env, req);
   if (error) return error;
   const { results } = await env.DB.prepare(
-    "SELECT id,title,track_id,status,created_at,description,youtube_id,COALESCE(is_hidden,0) AS is_hidden FROM videos ORDER BY created_at DESC").all();
+    "SELECT id,title,track_id,status,created_at,description,youtube_id,cover_key,COALESCE(is_hidden,0) AS is_hidden FROM videos ORDER BY created_at DESC").all();
   return json(env, req, {
     videos: results.map((v) => ({
       id: v.id, title: v.title, trackId: v.track_id,
       trackTitle: (TRACKS.find((t) => t.id === v.track_id) || {}).title || v.track_id,
       status: v.status, createdAt: v.created_at, description: v.description || "",
-      youtubeId: v.youtube_id || null, hidden: !!v.is_hidden,
+      youtubeId: v.youtube_id || null, hidden: !!v.is_hidden, hasCover: !!v.cover_key,
     })),
   });
 }
@@ -460,6 +461,73 @@ async function setVideoVisibility(env, req, id) {
   if (!res.meta || !res.meta.changes) return fail(env, req, 404, "الدرس غير موجود.");
   return json(env, req, { ok: true, hidden: !!hidden,
     message: hidden ? "أُخفي الدرس عن الطلاب." : "أصبح الدرس ظاهراً للطلاب." });
+}
+
+
+const COVER_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+async function uploadCover(env, req, id) {
+  const { error } = await requireLessons(env, req);
+  if (error) return error;
+  const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(id).first();
+  if (!video) return fail(env, req, 404, "الدرس غير موجود.");
+  const type = (req.headers.get("Content-Type") || "").split(";")[0].trim();
+  const ext = COVER_TYPES[type];
+  if (!ext) return fail(env, req, 400, "الغلاف يجب أن يكون صورة JPG أو PNG أو WebP.");
+  const size = Number(req.headers.get("Content-Length") || 0);
+  if (size > 5 * 1024 * 1024) return fail(env, req, 400, "حجم الغلاف أكبر من 5MB.");
+  const key = `covers/${id}.${ext}`;
+  await env.VIDEOS.put(key, req.body, { httpMetadata: { contentType: type } });
+  await env.DB.prepare("UPDATE videos SET cover_key=? WHERE id=?").bind(key, id).run();
+  return json(env, req, { ok: true, message: "حُفظ غلاف الدرس." });
+}
+async function serveCover(env, req, id) {
+  const video = await env.DB.prepare("SELECT cover_key FROM videos WHERE id=? AND status='ready'").bind(id).first();
+  if (!video || !video.cover_key) return fail(env, req, 404, "لا غلاف لهذا الدرس.");
+  const obj = await env.VIDEOS.get(video.cover_key);
+  if (!obj) return fail(env, req, 404, "ملف الغلاف غير موجود.");
+  return new Response(obj.body, { headers: {
+    "Content-Type": (obj.httpMetadata && obj.httpMetadata.contentType) || "image/jpeg",
+    "Cache-Control": "public, max-age=3600", ...corsHeaders(env, req) } });
+}
+async function replaceInit(env, req, id) {
+  const { error } = await requireLessons(env, req);
+  if (error) return error;
+  const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(id).first();
+  if (!video) return fail(env, req, 404, "الدرس غير موجود.");
+  const b = await body(req);
+  const size = Number(b.sizeBytes || 0);
+  const ext = VIDEO_TYPES[String(b.contentType || "")];
+  if (!ext) return fail(env, req, 400, "صيغة الفيديو يجب أن تكون MP4 أو WebM أو MOV.");
+  if (!size || size > MAX_VIDEO_BYTES) return fail(env, req, 400, "حجم الفيديو غير صالح (الحد 2GB).");
+  const key = `videos/${video.track_id}/${id}-${uid()}.${ext}`;
+  const mp = await env.VIDEOS.createMultipartUpload(key, { httpMetadata: { contentType: b.contentType } });
+  return json(env, req, { key, uploadId: mp.uploadId, partSize: 8 * 1024 * 1024,
+    sizeBytes: size, contentType: b.contentType }, 201);
+}
+async function replaceComplete(env, req, id) {
+  const { error } = await requireLessons(env, req);
+  if (error) return error;
+  const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(id).first();
+  if (!video) return fail(env, req, 404, "الدرس غير موجود.");
+  const b = await body(req);
+  const key = String(b.key || "");
+  if (!key.startsWith("videos/")) return fail(env, req, 400, "بيانات الرفع ناقصة.");
+  const parts = Array.isArray(b.parts) ? b.parts
+    .map((p) => ({ partNumber: Number(p.partNumber), etag: String(p.etag) }))
+    .sort((a, c) => a.partNumber - c.partNumber) : [];
+  if (!parts.length) return fail(env, req, 400, "لا توجد أجزاء مرفوعة.");
+  await env.VIDEOS.resumeMultipartUpload(key, String(b.uploadId || "")).complete(parts);
+  await env.DB.prepare(
+    "UPDATE videos SET r2_key=?,content_type=?,size_bytes=?,youtube_id=NULL,status='ready' WHERE id=?")
+    .bind(key, String(b.contentType || "video/mp4"), Number(b.sizeBytes || 0), id).run();
+  return json(env, req, { ok: true, message: "استُبدل فيديو الدرس." });
+}
+async function replaceAbort(env, req, id) {
+  const { error } = await requireLessons(env, req);
+  if (error) return error;
+  const b = await body(req);
+  try { await env.VIDEOS.resumeMultipartUpload(String(b.key || ""), String(b.uploadId || "")).abort(); } catch {}
+  return json(env, req, { ok: true });
 }
 
 async function deleteVideo(env, req, id) {
@@ -814,6 +882,8 @@ export default {
       if (path === "/api/auth/forgot" && req.method === "POST")
         return fail(env, req, 501, "استعادة كلمة المرور بالبريد غير مفعّلة بعد. راسل إدارة الأكاديمية عبر واتساب +211913409769 لطلب إعادة تعيينها.");
 
+      const videoCoverPub = path.match(/^\/api\/videos\/([\w-]+)\/cover$/);
+      if (videoCoverPub && req.method === "GET") return serveCover(env, req, videoCoverPub[1]);
       const videoStream = path.match(/^\/api\/videos\/([\w-]+)\/stream$/);
       if (videoStream && req.method === "GET") return stream(env, req, url, videoStream[1]);
       const videoToken = path.match(/^\/api\/videos\/([\w-]+)\/stream-token$/);
@@ -846,6 +916,14 @@ export default {
       if (path === "/api/admin/videos/part" && req.method === "PUT") return uploadPart(env, req, url);
       if (path === "/api/admin/videos/complete" && req.method === "POST") return uploadComplete(env, req);
       if (path === "/api/admin/videos/abort" && req.method === "POST") return uploadAbort(env, req);
+      const videoCover = path.match(/^\/api\/admin\/videos\/([\w-]+)\/cover$/);
+      if (videoCover && req.method === "PUT") return uploadCover(env, req, videoCover[1]);
+      const videoReplace = path.match(/^\/api\/admin\/videos\/([\w-]+)\/replace-(init|complete|abort)$/);
+      if (videoReplace && req.method === "POST") {
+        if (videoReplace[2] === "init") return replaceInit(env, req, videoReplace[1]);
+        if (videoReplace[2] === "complete") return replaceComplete(env, req, videoReplace[1]);
+        return replaceAbort(env, req, videoReplace[1]);
+      }
       const videoVis = path.match(/^\/api\/admin\/videos\/([\w-]+)\/visibility$/);
       if (videoVis && req.method === "POST") return setVideoVisibility(env, req, videoVis[1]);
       const videoDelete = path.match(/^\/api\/admin\/videos\/([\w-]+)$/);

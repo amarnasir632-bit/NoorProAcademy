@@ -331,6 +331,14 @@ async function loadLessons() {
             </select></div>
           ${v.youtubeId ? `<div class="input-group"><label>رابط يوتيوب</label>
             <input type="url" class="big-url ed-yt" value="https://youtu.be/${esc(v.youtubeId)}"></div>` : ""}
+          <div class="input-group"><label>غلاف الدرس (صورة JPG أو PNG أو WebP)</label>
+            ${v.hasCover ? `<img class="ed-cover-preview" src="${API_BASE}/api/videos/${esc(v.id)}/cover" alt="غلاف الدرس" style="max-width:220px;border-radius:12px;display:block;margin-bottom:8px">` : `<img class="ed-cover-preview" alt="معاينة الغلاف" hidden style="max-width:220px;border-radius:12px;display:block;margin-bottom:8px">`}
+            <input type="file" class="ed-cover" accept="image/jpeg,image/png,image/webp">
+            <button type="button" class="secondary-btn ed-cover-btn">${v.hasCover ? "تغيير الغلاف" : "إضافة غلاف"}</button></div>
+          <div class="input-group"><label>فيديو الدرس (رفع جديد يستبدل الحالي)</label>
+            <input type="file" class="ed-video" accept="video/mp4,video/webm,video/quicktime">
+            <button type="button" class="secondary-btn ed-video-btn">رفع فيديو الدرس</button>
+            <div class="ed-progress" hidden><div style="height:10px;background:#e5e7eb;border-radius:99px;overflow:hidden"><div class="ed-progress-fill" style="height:100%;width:0;background:#b8860b"></div></div><small class="ed-progress-text">0%</small></div></div>
           <button type="submit" class="auth-btn">حفظ التعديل</button>
         </form>
       </div>`).join("");
@@ -349,6 +357,60 @@ async function loadLessons() {
           lessonsStatus("success", res.message || "حُفظ التعديل.");
           await loadLessons();
         } catch (err) { lessonsStatus("error", err.message || "تعذر حفظ التعديل."); }
+      });
+      const coverInput = row.querySelector(".ed-cover");
+      const coverPreview = row.querySelector(".ed-cover-preview");
+      coverInput.addEventListener("change", () => {
+        const f = coverInput.files[0];
+        if (f) { coverPreview.src = URL.createObjectURL(f); coverPreview.hidden = false; }
+      });
+      row.querySelector(".ed-cover-btn").addEventListener("click", async (e) => {
+        const f = coverInput.files[0];
+        if (!f) { lessonsStatus("error", "اختر صورة الغلاف أولاً."); return; }
+        e.target.disabled = true;
+        try {
+          const res = await api(`/api/admin/videos/${row.dataset.id}/cover`,
+            { method: "PUT", headers: { "Content-Type": f.type }, body: f });
+          lessonsStatus("success", res.message || "حُفظ الغلاف.");
+          await loadLessons();
+        } catch (err) { lessonsStatus("error", err.message || "تعذر رفع الغلاف."); }
+        finally { e.target.disabled = false; }
+      });
+      row.querySelector(".ed-video-btn").addEventListener("click", async (e) => {
+        const file = row.querySelector(".ed-video").files[0];
+        if (!file) { lessonsStatus("error", "اختر ملف فيديو الدرس أولاً."); return; }
+        const box = row.querySelector(".ed-progress");
+        const fill = row.querySelector(".ed-progress-fill");
+        const txt = row.querySelector(".ed-progress-text");
+        e.target.disabled = true; box.hidden = false;
+        let init = null;
+        try {
+          init = await api(`/api/admin/videos/${row.dataset.id}/replace-init`,
+            { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ sizeBytes: file.size, contentType: file.type || "video/mp4" }) });
+          const partSize = init.partSize || 8 * 1024 * 1024;
+          const parts = [];
+          let partNumber = 1;
+          for (let start = 0; start < file.size; start += partSize, partNumber++) {
+            const chunk = file.slice(start, Math.min(start + partSize, file.size));
+            parts.push(await api(
+              `/api/admin/videos/part?key=${encodeURIComponent(init.key)}&uploadId=${encodeURIComponent(init.uploadId)}&partNumber=${partNumber}`,
+              { method: "PUT", body: chunk }));
+            const pct = Math.round((Math.min(start + partSize, file.size) / file.size) * 100);
+            fill.style.width = pct + "%"; txt.textContent = pct + "%";
+          }
+          const res = await api(`/api/admin/videos/${row.dataset.id}/replace-complete`,
+            { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ key: init.key, uploadId: init.uploadId, parts,
+                sizeBytes: file.size, contentType: file.type || "video/mp4" }) });
+          lessonsStatus("success", res.message || "استُبدل فيديو الدرس.");
+          await loadLessons();
+        } catch (err) {
+          if (init) { try { await api(`/api/admin/videos/${row.dataset.id}/replace-abort`,
+            { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ key: init.key, uploadId: init.uploadId }) }); } catch (_) {} }
+          lessonsStatus("error", err.message || "تعذر رفع الفيديو.");
+        } finally { e.target.disabled = false; }
       });
       row.querySelector(".vis-lesson-btn").addEventListener("click", async (e) => {
         const hide = e.target.textContent.trim() === "إخفاء";
