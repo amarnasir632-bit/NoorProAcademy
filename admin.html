@@ -26,6 +26,12 @@
 .choice-row{display:flex;gap:10px;margin-bottom:18px}
 .choice-row button{flex:1;padding:16px;border:2px solid #d7e8e2;border-radius:14px;background:#fff;font:inherit;font-weight:800;font-size:17px;cursor:pointer}
 .choice-row button.active{background:#0f9d8a;color:#fff;border-color:#0f9d8a}
+.role-picker{display:flex;gap:8px;flex-wrap:wrap}
+.role-picker button{flex:1;min-width:100px;min-height:56px;padding:12px 8px;border:2px solid #d7e8e2;border-radius:14px;background:#fff;font:inherit;font-weight:800;font-size:16px;cursor:pointer;color:#123;line-height:1.5}
+.role-picker button small{display:block;font-weight:600;font-size:13px;color:#456}
+.role-picker button.active{background:#0f9d8a;border-color:#0f9d8a;color:#fff}
+.role-picker button.active small{color:#e6f5f1}
+.staff-role-picker{margin-top:10px;width:100%}
 </style>
 </head>
 <body class="page-auth">
@@ -139,11 +145,12 @@
           <div class="input-group"><label>البريد الإلكتروني</label><input type="email" id="stEmail" required></div>
           <div class="input-group"><label>كلمة المرور</label><input type="password" id="stPass" required></div>
           <div class="input-group"><label>الدور</label>
-            <select id="stRole">
-              <option value="teacher">أستاذ — الدروس فقط</option>
-              <option value="registrar">مسجل — الطلاب فقط</option>
-              <option value="admin">مدير عام — كل شيء</option>
-            </select></div>
+            <input type="hidden" id="stRole" value="teacher">
+            <div class="role-picker" data-role-picker="stRole" role="radiogroup" aria-label="الدور">
+              <button type="button" data-role="admin" role="radio" aria-checked="false">مدير عام<small>كل شيء</small></button>
+              <button type="button" data-role="registrar" role="radio" aria-checked="false">مسجل<small>الطلاب فقط</small></button>
+              <button type="button" data-role="teacher" class="active" role="radio" aria-checked="true">أستاذ<small>الدروس فقط</small></button>
+            </div></div>
           <button type="submit" class="auth-btn">إضافة حساب يدوياً</button>
           <div class="form-status" id="staffStatus" role="status" aria-live="polite"></div>
         </form>
@@ -151,11 +158,12 @@
           <h3>إنشاء رابط دعوة</h3>
           <p class="tab-help">اختر الدور وأنشئ رابطاً ترسله للشخص، وهو يدخل اسمه واسم المستخدم وكلمة المرور بنفسه. الرابط صالح 48 ساعة ولمرة واحدة.</p>
           <div class="input-group"><label>الدور</label>
-            <select id="invRole">
-              <option value="teacher">أستاذ — الدروس فقط</option>
-              <option value="registrar">مسجل — الطلاب فقط</option>
-              <option value="admin">مدير عام — كل شيء</option>
-            </select></div>
+            <input type="hidden" id="invRole" value="teacher">
+            <div class="role-picker" data-role-picker="invRole" role="radiogroup" aria-label="الدور">
+              <button type="button" data-role="admin" role="radio" aria-checked="false">مدير عام<small>كل شيء</small></button>
+              <button type="button" data-role="registrar" role="radio" aria-checked="false">مسجل<small>الطلاب فقط</small></button>
+              <button type="button" data-role="teacher" class="active" role="radio" aria-checked="true">أستاذ<small>الدروس فقط</small></button>
+            </div></div>
           <button type="submit" class="auth-btn">إنشاء رابط دعوة</button>
           <div class="input-group" id="inviteLinkBox" hidden><label>رابط الدعوة — انسخه وأرسله</label>
             <input type="text" id="inviteLink" readonly dir="ltr"></div>
@@ -471,18 +479,20 @@ async function loadStaff() {
       <div class="student-row" data-id="${esc(u.id)}">
         <div class="student-info"><strong>${esc(u.name)}</strong>
           <small>${esc(u.email)} · ${esc(ROLE_AR[u.role] || u.role)}</small></div>
-        <div class="student-actions">
-          <select class="staff-role">
-            ${["admin","registrar","teacher"].map((r) =>
-              `<option value="${r}" ${u.role===r?"selected":""}>${ROLE_AR[r]}</option>`).join("")}
-          </select>
+        <div class="role-picker staff-role-picker" role="radiogroup" aria-label="تغيير الدور">
+          ${["admin","registrar","teacher"].map((r) =>
+            `<button type="button" class="staff-role-btn ${u.role===r?"active":""}" data-role="${r}" role="radio" aria-checked="${u.role===r}">${ROLE_AR[r]}</button>`).join("")}
         </div>
       </div>`).join("");
     box.querySelectorAll(".student-row").forEach((row) => {
-      row.querySelector(".staff-role").addEventListener("change", async (e) => {
+      row.querySelectorAll(".staff-role-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (btn.classList.contains("active")) return;
+        const name = row.querySelector("strong").textContent;
+        if (!confirm(`تغيير دور ${name} إلى ${ROLE_AR[btn.dataset.role]}؟`)) return;
         try {
           const res = await api(`/api/admin/staff/${row.dataset.id}/role`, { method: "POST",
-            body: JSON.stringify({ role: e.target.value }) });
+            body: JSON.stringify({ role: btn.dataset.role }) });
           $("staffStatus").className = "form-status show success";
           $("staffStatus").textContent = res.message || "تم.";
           await loadStaff();
@@ -492,11 +502,23 @@ async function loadStaff() {
           await loadStaff();
         }
       });
+      });
     });
   } catch (err) {
     box.innerHTML = '<p class="track-empty">تعذر تحميل الحسابات.</p>';
   }
 }
+document.querySelectorAll("[data-role-picker]").forEach((picker) => {
+  picker.querySelectorAll("button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $(picker.dataset.rolePicker).value = btn.dataset.role;
+      picker.querySelectorAll("button").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+        b.setAttribute("aria-checked", b === btn ? "true" : "false");
+      });
+    });
+  });
+});
 $("staffForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
