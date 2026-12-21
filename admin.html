@@ -454,6 +454,13 @@ async function loadLessons() {
         try {
           const res = await api(`/api/admin/videos/${row.dataset.id}`, { method: "DELETE" });
           lessonsStatus("success", res.message || "حُذف الدرس.");
+          // حركة خروج الصف قبل إعادة التحميل، وتُتخطى مع تقليل الحركة
+          if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            row.style.height = row.offsetHeight + "px";
+            void row.offsetHeight;
+            row.classList.add("row-leaving");
+            await new Promise((r) => setTimeout(r, 260));
+          }
           await loadLessons();
         } catch (err) {
           lessonsStatus("error", err.message || "تعذر حذف الدرس. حاول مرة أخرى.");
