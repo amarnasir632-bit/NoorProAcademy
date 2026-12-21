@@ -129,10 +129,6 @@ function ensureSchema(env) {
         await env.DB.prepare("UPDATE users SET student_number=? WHERE id=? AND student_number IS NULL")
           .bind(num, u.id).run();
       }
-      // استبدال رابط درس محدد بعنوانه بالضبط (طلب عمار 2026-12-21)، مرة واحدة فعلياً لأنه بعدها يطابق الجديد
-      await env.DB.prepare(
-        "UPDATE videos SET youtube_id='vXfSSkWOBdU', r2_key='youtube:vXfSSkWOBdU', content_type='video/youtube' WHERE title=? AND COALESCE(youtube_id,'')<>'vXfSSkWOBdU'")
-        .bind("مشكلتك انحلت في الانجليزية مع اكاديميه نور").run();
       for (const t of TRACKS)
         await env.DB.prepare(
           `INSERT OR IGNORE INTO access_grants(user_id,track_id,granted_by,granted_at)
@@ -929,7 +925,7 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(env, req) });
     try {
       await ensureSchema(env);
-      if (path === "/api/health") { const chk = await env.DB.prepare("SELECT COUNT(*) AS c FROM videos WHERE title=? AND youtube_id='vXfSSkWOBdU'").bind("مشكلتك انحلت في الانجليزية مع اكاديميه نور").first(); return json(env, req, { ok: true, service: "noor-api", englishIntroReplaced: !!(chk && chk.c), features: { studentApproval: true, adminStudents: true, studentAccess: true, contentProtection: true, adminPasswordReset: true, securityHardening: true } }); }
+      if (path === "/api/health") return json(env, req, { ok: true, service: "noor-api", features: { studentApproval: true, adminStudents: true, studentAccess: true, contentProtection: true, adminPasswordReset: true, securityHardening: true } });
       if (path === "/api/tracks" && req.method === "GET") return json(env, req, { tracks: TRACKS });
       if (path === "/api/auth/signup" && req.method === "POST") return signup(env, req);
       if (path === "/api/auth/login" && req.method === "POST") return login(env, req);
