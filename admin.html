@@ -8,6 +8,25 @@
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
+<style>
+.admin-container{max-width:760px}
+.admin-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+.admin-tabs button{flex:1;min-width:130px;padding:14px 10px;border:2px solid #d7e8e2;border-radius:14px;background:#fff;font:inherit;font-weight:800;font-size:16px;cursor:pointer;color:#123}
+.admin-tabs button.active{background:#0f9d8a;border-color:#0f9d8a;color:#fff}
+.tab-panel{display:none}.tab-panel.active{display:block}
+.tab-help{color:#456;font-size:16px;margin:0 0 18px;line-height:1.8}
+.big-url{width:100%;box-sizing:border-box;padding:18px 16px;border:2px solid #bcd9d1;border-radius:14px;font-size:18px;direction:ltr;text-align:left;background:#fff}
+.big-url:focus{border-color:#0f9d8a;outline:none;box-shadow:0 0 0 4px rgba(15,157,138,.15)}
+.yt-preview{margin-top:12px;border-radius:14px;overflow:hidden;display:none}
+.yt-preview iframe{width:100%;aspect-ratio:16/9;border:0;display:block}
+.yt-state{margin-top:8px;font-weight:700}
+.overview-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.overview-card{background:#fff;border:1px solid #e5efec;border-radius:16px;padding:18px;text-align:center}
+.overview-card b{font-size:34px;display:block;color:#0f9d8a}
+.choice-row{display:flex;gap:10px;margin-bottom:18px}
+.choice-row button{flex:1;padding:16px;border:2px solid #d7e8e2;border-radius:14px;background:#fff;font:inherit;font-weight:800;font-size:17px;cursor:pointer}
+.choice-row button.active{background:#0f9d8a;color:#fff;border-color:#0f9d8a}
+</style>
 </head>
 <body class="page-auth">
 <div class="auth-wrapper">
@@ -17,6 +36,23 @@
       <h1>إدارة الأكاديمية</h1>
       <p class="subtitle" id="adminDenied" hidden>حسابك الحالي ليس حساب إدارة، لذلك لا تظهر أدوات الإدارة هنا.</p>
       <div id="adminOnly" hidden>
+      <nav class="admin-tabs" aria-label="أقسام الإدارة">
+        <button type="button" data-tab="overview" class="active">نظرة عامة</button>
+        <button type="button" data-tab="students">الطلاب</button>
+        <button type="button" data-tab="lessons">الدروس</button>
+        <button type="button" data-tab="add">إضافة درس</button>
+      </nav>
+      <section class="tab-panel active" id="tab-overview">
+        <h2>نظرة عامة</h2>
+        <p class="tab-help">من هنا تعرف حال الأكاديمية بسرعة، وبعدها اختر القسم الذي تريد العمل فيه من الأزرار فوق.</p>
+        <div class="overview-cards">
+          <div class="overview-card"><b id="ovStudents">…</b>طالب مسجل</div>
+          <div class="overview-card"><b id="ovWaiting">…</b>بانتظار منح الوصول</div>
+          <div class="overview-card"><b id="ovLessons">…</b>درس ظاهر للطلاب</div>
+        </div>
+        <p class="tab-help" style="margin-top:16px">الطلاب: منح وسحب أهلية الوصول. الدروس: مراجعة وحذف. إضافة درس: من يوتيوب أو رفع فيديو مباشر.</p>
+      </section>
+      <section class="tab-panel" id="tab-students">
       <section class="admin-section" aria-labelledby="pendingTitle">
         <h2 id="pendingTitle">الطلاب وأهلية الوصول</h2>
         <p class="subtitle">الطالب يسجل ويدخل حسابه، والدروس لا تفتح إلا بعد منحك أهلية الوصول لمساره. يمكنك سحبها في أي وقت.</p>
@@ -24,12 +60,24 @@
         <div id="accessAudit"></div>
         <div class="form-status" id="studentsStatus" role="status" aria-live="polite"></div>
       </section>
+      </section>
+      <section class="tab-panel" id="tab-lessons">
       <section class="admin-section" aria-labelledby="lessonsTitle">
         <h2 id="lessonsTitle">الدروس الحالية</h2>
+        <p class="tab-help">هذه كل الدروس الموجودة. لحذف درس اضغط «حذف الدرس» بجانبه.</p>
         <div id="lessonsList"><p class="track-empty">جارٍ تحميل الدروس...</p></div>
         <div class="form-status" id="lessonsStatus" role="status" aria-live="polite"></div>
       </section>
-      <h2 class="admin-upload-title">رفع درس فيديو</h2>
+      </section>
+      <section class="tab-panel" id="tab-add">
+      <h2>إضافة درس جديد</h2>
+      <p class="tab-help">اختر طريقة واحدة: رابط يوتيوب جاهز، أو رفع ملف فيديو من جهازك مباشرة.</p>
+      <div class="choice-row">
+        <button type="button" id="choiceYt" class="active">من يوتيوب</button>
+        <button type="button" id="choiceUpload">رفع فيديو مباشر</button>
+      </div>
+      <div id="addUpload" hidden>
+      <h2 class="admin-upload-title">رفع فيديو مباشر</h2>
       <p class="subtitle">اختر المسار وملف الفيديو، وسيظهر الدرس للطلاب المسجّلين في المسار بعد اكتمال الرفع.</p>
       <form id="uploadForm" novalidate>
         <div class="input-group">
@@ -56,7 +104,9 @@
         <button type="submit" class="auth-btn" id="uploadBtn" disabled>رفع الدرس</button>
         <div class="form-status" id="formStatus" role="status" aria-live="polite"></div>
       </form>
-      <h2 class="admin-upload-title">إضافة درس يوتيوب</h2>
+      </div>
+      <div id="addYt">
+      <h2 class="admin-upload-title">إضافة درس من يوتيوب</h2>
       <p class="subtitle">الصق رابط يوتيوب وسيظهر الدرس للطلاب الممنوحين في المسار.</p>
       <form id="youtubeForm" novalidate>
         <div class="input-group"><label for="ytTitle">عنوان الدرس</label>
@@ -68,10 +118,14 @@
             <option value="computer">الحاسوب</option>
           </select></div>
         <div class="input-group"><label for="ytUrl">رابط يوتيوب</label>
-          <input type="url" id="ytUrl" placeholder="https://youtu.be/..." required></div>
+          <input type="url" class="big-url" id="ytUrl" placeholder="الصق رابط يوتيوب هنا: https://youtu.be/..." required>
+          <div class="yt-state" id="ytState"></div>
+          <div class="yt-preview" id="ytPreview"></div></div>
         <button type="submit" class="auth-btn">إضافة الدرس</button>
         <div class="form-status" id="ytStatus" role="status" aria-live="polite"></div>
       </form>
+      </div>
+      </section>
       </div>
       <p class="switch-text"><a href="dashboard.html">عودة إلى لوحة التحكم</a></p>
     </div>
@@ -125,6 +179,8 @@ async function loadPendingStudents() {
   try {
     const data = await api("/api/admin/students");
     const tracks = data.tracks || [];
+    $("ovStudents").textContent = data.students.length;
+    $("ovWaiting").textContent = data.students.filter((s) => !(s.grantedTracks || []).length).length;
     if (!data.students.length) {
       box.innerHTML = '<p class="track-empty">لا يوجد طلاب مسجلون بعد.</p>';
     } else {
@@ -212,6 +268,7 @@ async function loadLessons() {
   const box = $("lessonsList");
   try {
     const data = await api("/api/admin/videos");
+    $("ovLessons").textContent = data.videos.filter((v) => v.status === "ready").length;
     if (!data.videos.length) {
       box.innerHTML = '<p class="track-empty">لا توجد دروس مرفوعة بعد.</p>';
       return;
@@ -268,6 +325,37 @@ async function loadLessons() {
   $("adminDenied").hidden = false;
 })();
 
+
+/* تبويبات الإدارة */
+document.querySelectorAll(".admin-tabs button").forEach((b) =>
+  b.addEventListener("click", () => {
+    document.querySelectorAll(".admin-tabs button").forEach((x) => x.classList.toggle("active", x === b));
+    document.querySelectorAll(".tab-panel").forEach((p) =>
+      p.classList.toggle("active", p.id === "tab-" + b.dataset.tab));
+  }));
+$("choiceYt").addEventListener("click", () => {
+  $("addYt").hidden = false; $("addUpload").hidden = true;
+  $("choiceYt").classList.add("active"); $("choiceUpload").classList.remove("active");
+});
+$("choiceUpload").addEventListener("click", () => {
+  $("addYt").hidden = true; $("addUpload").hidden = false;
+  $("choiceUpload").classList.add("active"); $("choiceYt").classList.remove("active");
+});
+/* معاينة رابط يوتيوب قبل الإضافة */
+$("ytUrl").addEventListener("input", () => {
+  const v = $("ytUrl").value.trim();
+  const m = v.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{6,})/);
+  const box = $("ytPreview"), state = $("ytState");
+  if (!v) { box.style.display = "none"; box.innerHTML = ""; state.textContent = ""; return; }
+  if (!m) { box.style.display = "none"; box.innerHTML = "";
+    state.textContent = "هذا الرابط لا يبدو رابط يوتيوب صحيحًا. انسخه من زر المشاركة في يوتيوب.";
+    state.style.color = "#b3261e"; return; }
+  state.textContent = "الرابط صحيح، وهذه معاينة الفيديو:";
+  state.style.color = "#0f7a68";
+  box.style.display = "block";
+  box.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + m[1] +
+    '" title="معاينة الفيديو" allowfullscreen loading="lazy"></iframe>';
+});
 $("uploadForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const file = $("file").files[0];
