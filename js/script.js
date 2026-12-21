@@ -24,7 +24,7 @@ function setupPasswordToggle() {
   toggle.addEventListener("click", () => {
     const hidden = input.type === "password";
     input.type = hidden ? "text" : "password";
-    toggle.textContent = hidden ? "🙈" : "👁️";
+    toggle.classList.toggle("is-visible", hidden); toggle.setAttribute("aria-pressed", String(hidden)); toggle.setAttribute("aria-label", hidden ? "إخفاء كلمة المرور" : "إظهار كلمة المرور");
     toggle.setAttribute("aria-label", hidden ? "إخفاء كلمة المرور" : "إظهار كلمة المرور");
   });
 }
@@ -276,7 +276,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
   const updateMatch = () => {
     if (!confirmPassword.value) matchMsg.textContent = "";
     else if (password.value === confirmPassword.value) {
-      matchMsg.textContent = "✓ كلمات المرور متطابقة"; matchMsg.style.color = "var(--green)";
+      matchMsg.textContent = "كلمات المرور متطابقة"; matchMsg.style.color = "var(--green)";
     } else {
       matchMsg.textContent = "✗ كلمات المرور غير متطابقة"; matchMsg.style.color = "var(--red)";
     }
