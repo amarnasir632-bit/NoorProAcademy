@@ -357,3 +357,71 @@ footer p{color:#c4e5df;font-size:14px}
 .dashboard-hero h1{overflow-wrap:anywhere}
 #userName{overflow-wrap:anywhere;word-break:break-word}
 .student-info strong{overflow-wrap:anywhere}
+
+/* حركات UI: قائمة الجوال، أزرار التبديل، حذف صف */
+@keyframes navMenuIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+@media(max-width:850px){.nav-links.open{animation:navMenuIn .22s ease both}}
+.menu-btn{transition:transform .25s ease}
+.menu-btn[aria-expanded="true"]{transform:rotate(90deg)}
+.theme-btn{transition:transform .2s ease}
+.theme-btn:active{transform:scale(.88) rotate(-12deg)}
+.toggle-password{transition:transform .2s ease}
+.toggle-password:active{transform:translateY(-50%) scale(.85)}
+/* الخروج نحو جهة النهاية في RTL (اليسار) مع انهيار الارتفاع */
+.student-row{overflow:hidden;transition:opacity .25s ease,transform .25s ease,height .25s ease,padding .25s ease,margin .25s ease,border-width .25s ease}
+.student-row.row-leaving{opacity:0;transform:translateX(-16px);height:0!important;padding-top:0;padding-bottom:0;margin-bottom:0;border-width:0}
+@media(prefers-reduced-motion:reduce){
+  .nav-links.open{animation:none}
+  .menu-btn,.theme-btn,.toggle-password,.student-row{transition:none}
+}
+
+/* دخول زجاجي Glassy لصفحة تسجيل الدخول فقط */
+@keyframes loginGlassIn{from{opacity:0;transform:translateY(18px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes loginOrbFloat{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(0,-18px,0)}}
+body.page-login{background:linear-gradient(135deg,#e8f7f3 0%,#cdeee6 38%,#0f9d8a 78%,#075e54 100%);color:var(--ink)}
+.page-login .auth-wrapper{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(circle at 18% 18%,rgba(255,255,255,.72),transparent 34%),radial-gradient(circle at 84% 82%,rgba(127,227,207,.34),transparent 38%),linear-gradient(135deg,rgba(246,250,249,.72),rgba(205,238,230,.46) 42%,rgba(7,94,84,.34))}
+.page-login .auth-wrapper::before,.page-login .auth-wrapper::after{content:"";position:absolute;z-index:-1;border-radius:50%;pointer-events:none;will-change:transform}
+.page-login .auth-wrapper::before{width:min(42vw,460px);aspect-ratio:1;inset-block-start:-150px;inset-inline-start:-110px;background:rgba(255,255,255,.42);animation:loginOrbFloat 9s ease-in-out infinite}
+.page-login .auth-wrapper::after{width:min(36vw,380px);aspect-ratio:1;inset-block-end:-140px;inset-inline-end:12%;background:rgba(15,157,138,.28);animation:loginOrbFloat 11s ease-in-out -4s infinite}
+.page-login .auth-form-side{background:transparent;padding:36px clamp(20px,4vw,56px)}
+.page-login .form-container{max-width:440px;padding:clamp(26px,4vw,38px);border:1px solid rgba(255,255,255,.68);border-radius:28px;background:rgba(255,255,255,.72);box-shadow:0 24px 60px rgba(7,60,54,.22),inset 0 1px 0 rgba(255,255,255,.82);backdrop-filter:blur(18px) saturate(145%);-webkit-backdrop-filter:blur(18px) saturate(145%);animation:loginGlassIn .45s cubic-bezier(.22,1,.36,1) both;transition:transform .3s ease,opacity .3s ease}
+.page-login .form-container h1{color:#0b3431}
+.page-login .subtitle{color:#40585a}
+.page-login .input-group label{color:#173f3b}
+.page-login .input-group input[type=email],.page-login .input-group input[type=password]{background:rgba(255,255,255,.9);border-color:rgba(7,94,84,.24);color:#102a2a;box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}
+.page-login .input-group input::placeholder{color:#71858a;opacity:1}
+.page-login .input-group input:focus{border-color:#0b8173;box-shadow:0 0 0 4px rgba(15,157,138,.18),0 12px 26px rgba(7,60,54,.12)}
+.page-login .forgot,.page-login .switch-text a{color:var(--deep);text-underline-offset:3px}
+.page-login .forgot:hover,.page-login .switch-text a:hover{text-decoration:underline}
+.page-login .switch-text{color:#40585a}
+.page-login .divider{color:#526b6e}
+.page-login .divider::before,.page-login .divider::after{background:rgba(7,94,84,.22)}
+.page-login .google-btn{background:rgba(255,255,255,.88);border-color:rgba(7,94,84,.2);transition:transform .22s ease,opacity .22s ease,background-color .22s ease}
+.page-login .google-btn:hover{background:rgba(255,255,255,.97);transform:translateY(-2px)}
+.page-login .form-status{border:1px solid rgba(255,255,255,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.page-login .form-status.info{background:rgba(239,246,255,.94)}
+.page-login .form-status.error{background:rgba(254,242,242,.96)}
+.page-login .form-status.success{background:rgba(236,253,245,.96)}
+.page-login .auth-image-side{background:transparent;overflow:visible}
+.page-login .auth-image-side::before,.page-login .auth-image-side::after{display:none}
+.page-login .image-overlay{padding:clamp(28px,4vw,42px);border:1px solid rgba(255,255,255,.34);border-radius:28px;background:rgba(7,74,66,.42);box-shadow:0 24px 60px rgba(4,47,43,.24),inset 0 1px 0 rgba(255,255,255,.28);backdrop-filter:blur(16px) saturate(135%);-webkit-backdrop-filter:blur(16px) saturate(135%);animation:loginGlassIn .5s cubic-bezier(.22,1,.36,1) .06s both}
+.page-login .image-overlay>p{opacity:1;color:#eefaf7}
+.page-login .feature span{background:rgba(255,255,255,.24)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .page-login .form-container{background:rgba(255,255,255,.96)}
+  .page-login .image-overlay{background:rgba(7,74,66,.9)}
+  .page-login .form-status{backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+@media(max-width:900px){
+  .page-login .auth-form-side{min-height:100svh;padding:24px 16px}
+  .page-login .form-container{max-width:460px;padding:28px 22px;border-radius:24px}
+}
+@media(max-width:420px){
+  .page-login .auth-form-side{padding:16px 12px}
+  .page-login .form-container{padding:24px 18px;border-radius:22px}
+  .page-login .form-container h1{font-size:27px}
+}
+@media(prefers-reduced-motion:reduce){
+  .page-login .auth-wrapper::before,.page-login .auth-wrapper::after,.page-login .form-container,.page-login .image-overlay{animation:none!important}
+  .page-login .form-container,.page-login .google-btn{transition:none!important}
+}
