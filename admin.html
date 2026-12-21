@@ -41,6 +41,7 @@
         <button type="button" data-tab="students">الطلاب</button>
         <button type="button" data-tab="lessons">الدروس</button>
         <button type="button" data-tab="add">إضافة درس</button>
+        <button type="button" data-tab="staff">الحسابات والأدوار</button>
       </nav>
       <section class="tab-panel active" id="tab-overview">
         <h2>نظرة عامة</h2>
@@ -126,6 +127,26 @@
         <div class="form-status" id="ytStatus" role="status" aria-live="polite"></div>
       </form>
       </div>
+      </section>
+      <section class="tab-panel" id="tab-staff">
+        <h2>الحسابات والأدوار</h2>
+        <p class="tab-help">المدير العام: كل شيء. المسجل: الطلاب فقط. الأستاذ: الدروس فقط.</p>
+        <div id="staffList"><p class="track-empty">جارٍ تحميل الحسابات...</p></div>
+        <form id="staffForm" novalidate>
+          <h3>إنشاء حساب جديد</h3>
+          <div class="input-group"><label>الاسم الأول</label><input type="text" id="stFirst" required></div>
+          <div class="input-group"><label>اسم العائلة</label><input type="text" id="stLast" required></div>
+          <div class="input-group"><label>البريد الإلكتروني</label><input type="email" id="stEmail" required></div>
+          <div class="input-group"><label>كلمة المرور</label><input type="password" id="stPass" required></div>
+          <div class="input-group"><label>الدور</label>
+            <select id="stRole">
+              <option value="teacher">أستاذ — الدروس فقط</option>
+              <option value="registrar">مسجل — الطلاب فقط</option>
+              <option value="admin">مدير عام — كل شيء</option>
+            </select></div>
+          <button type="submit" class="auth-btn">إنشاء الحساب</button>
+          <div class="form-status" id="staffStatus" role="status" aria-live="polite"></div>
+        </form>
       </section>
       </div>
       <p class="switch-text"><a href="dashboard.html">عودة إلى لوحة التحكم</a></p>
@@ -365,15 +386,72 @@ async function loadLessons() {
     box.innerHTML = '<p class="track-empty">' + msg + '</p>';
   }
 }
+const ROLE_AR = { admin: "مدير عام", registrar: "مسجل", teacher: "أستاذ" };
+async function loadStaff() {
+  const box = $("staffList");
+  try {
+    const data = await api("/api/admin/staff");
+    box.innerHTML = data.staff.map((u) => `
+      <div class="student-row" data-id="${esc(u.id)}">
+        <div class="student-info"><strong>${esc(u.name)}</strong>
+          <small>${esc(u.email)} · ${esc(ROLE_AR[u.role] || u.role)}</small></div>
+        <div class="student-actions">
+          <select class="staff-role">
+            ${["admin","registrar","teacher"].map((r) =>
+              `<option value="${r}" ${u.role===r?"selected":""}>${ROLE_AR[r]}</option>`).join("")}
+          </select>
+        </div>
+      </div>`).join("");
+    box.querySelectorAll(".student-row").forEach((row) => {
+      row.querySelector(".staff-role").addEventListener("change", async (e) => {
+        try {
+          const res = await api(`/api/admin/staff/${row.dataset.id}/role`, { method: "POST",
+            body: JSON.stringify({ role: e.target.value }) });
+          $("staffStatus").className = "form-status show success";
+          $("staffStatus").textContent = res.message || "تم.";
+          await loadStaff();
+        } catch (err) {
+          $("staffStatus").className = "form-status show error";
+          $("staffStatus").textContent = err.message || "تعذر تغيير الدور.";
+          await loadStaff();
+        }
+      });
+    });
+  } catch (err) {
+    box.innerHTML = '<p class="track-empty">تعذر تحميل الحسابات.</p>';
+  }
+}
+$("staffForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const res = await api("/api/admin/staff", { method: "POST", body: JSON.stringify({
+      firstName: $("stFirst").value.trim(), lastName: $("stLast").value.trim(),
+      email: $("stEmail").value.trim(), password: $("stPass").value,
+      role: $("stRole").value }) });
+    $("staffStatus").className = "form-status show success";
+    $("staffStatus").textContent = res.message || "أُنشئ الحساب.";
+    e.target.reset();
+    await loadStaff();
+  } catch (err) {
+    $("staffStatus").className = "form-status show error";
+    $("staffStatus").textContent = err.message || "تعذر إنشاء الحساب.";
+  }
+});
 /* لا تظهر أي أداة إدارة (طلاب/دروس/رفع) إلا بعد تأكيد الخادم أن الحساب إدارة */
 (async () => {
   try {
     const me = await api("/api/auth/me");
-    if (me.user && me.user.role === "admin") {
+    const role = me.user && me.user.role;
+    if (["admin", "registrar", "teacher"].includes(role)) {
       $("adminOnly").hidden = false;
-      $("uploadBtn").disabled = false;
-      loadPendingStudents();
-      loadLessons();
+      const tabs = role === "admin" ? ["overview","students","lessons","add","staff"]
+        : role === "registrar" ? ["overview","students"] : ["overview","lessons","add"];
+      document.querySelectorAll(".admin-tabs button").forEach((b) => {
+        b.hidden = !tabs.includes(b.dataset.tab);
+      });
+      if (role !== "teacher") loadPendingStudents();
+      if (role !== "registrar") { $("uploadBtn").disabled = false; loadLessons(); }
+      if (role === "admin") loadStaff();
       return;
     }
   } catch (e) {

@@ -295,13 +295,13 @@ async function dashboard(env, req, user) {
   const granted = await grantedTracks(env, user);
   const visible = enrolled.filter((t) => granted.includes(t));
   let videos = [];
-  if (visible.length || user.role === "admin") {
+  if (visible.length || ["admin","teacher"].includes(user.role)) {
     const marks = visible.map(() => "?").join(",");
-    const q = user.role === "admin"
+    const q = ["admin","teacher"].includes(user.role)
       ? "SELECT id,track_id,title,size_bytes,created_at,youtube_id,description,description FROM videos WHERE status='ready' ORDER BY created_at ASC"
       : `SELECT id,track_id,title,size_bytes,created_at,youtube_id,description FROM videos WHERE status='ready' AND COALESCE(is_hidden,0)=0 AND track_id IN (${marks}) ORDER BY created_at ASC`;
     const stmt = env.DB.prepare(q);
-    videos = (await (visible.length && user.role !== "admin" ? stmt.bind(...visible) : stmt).all()).results;
+    videos = (await (visible.length && !["admin","teacher"].includes(user.role) ? stmt.bind(...visible) : stmt).all()).results;
   }
   return json(env, req, {
     user: publicUser({ ...user, grantedTracks: granted }),
@@ -312,16 +312,21 @@ async function dashboard(env, req, user) {
 }
 
 // ---- Video upload to R2 (admin, chunked multipart) ----
-async function requireAdmin(env, req) {
+// الأدوار: admin مدير عام (كل شيء)، registrar مسجل (الطلاب فقط)،
+// teacher أستاذ (الدروس فقط). الفرض هنا في الخادم، لا في الواجهة فقط.
+async function requireRole(env, req, roles) {
   const user = await currentUser(env, req);
   if (!user) return { error: fail(env, req, 401, "سجّل دخولك أولاً.") };
-  if (user.role !== "admin" || (user.status || "approved") !== "approved")
-    return { error: fail(env, req, 403, "هذا الإجراء للإدارة فقط.") };
+  if (!roles.includes(user.role) || (user.status || "approved") !== "approved")
+    return { error: fail(env, req, 403, "هذا الإجراء ليس من صلاحيات دورك.") };
   return { user };
 }
+const requireAdmin = (env, req) => requireRole(env, req, ["admin"]);
+const requireLessons = (env, req) => requireRole(env, req, ["admin", "teacher"]);
+const requireStudents = (env, req) => requireRole(env, req, ["admin", "registrar"]);
 
 async function uploadInit(env, req) {
-  const { user, error } = await requireAdmin(env, req);
+  const { user, error } = await requireLessons(env, req);
   if (error) return error;
   const b = await body(req);
   const title = String(b.title || "").trim();
@@ -346,7 +351,7 @@ async function uploadInit(env, req) {
 }
 
 async function uploadPart(env, req, url) {
-  const { error } = await requireAdmin(env, req);
+  const { error } = await requireLessons(env, req);
   if (error) return error;
   const key = url.searchParams.get("key") || "";
   const uploadId = url.searchParams.get("uploadId") || "";
@@ -359,7 +364,7 @@ async function uploadPart(env, req, url) {
 }
 
 async function uploadComplete(env, req) {
-  const { error } = await requireAdmin(env, req);
+  const { error } = await requireLessons(env, req);
   if (error) return error;
   const b = await body(req);
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(String(b.videoId || "")).first();
@@ -375,7 +380,7 @@ async function uploadComplete(env, req) {
 }
 
 async function uploadAbort(env, req) {
-  const { error } = await requireAdmin(env, req);
+  const { error } = await requireLessons(env, req);
   if (error) return error;
   const b = await body(req);
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(String(b.videoId || "")).first();
@@ -387,7 +392,7 @@ async function uploadAbort(env, req) {
 }
 
 async function addYoutubeLesson(env, req) {
-  const { user, error } = await requireAdmin(env, req);
+  const { user, error } = await requireLessons(env, req);
   if (error) return error;
   const b = await body(req);
   const title = String(b.title || "").trim();
@@ -408,7 +413,7 @@ async function addYoutubeLesson(env, req) {
 }
 
 async function listAdminVideos(env, req) {
-  const { error } = await requireAdmin(env, req);
+  const { error } = await requireLessons(env, req);
   if (error) return error;
   const { results } = await env.DB.prepare(
     "SELECT id,title,track_id,status,created_at,description,youtube_id,COALESCE(is_hidden,0) AS is_hidden FROM videos ORDER BY created_at DESC").all();
@@ -424,7 +429,7 @@ async function listAdminVideos(env, req) {
 
 
 async function updateVideo(env, req, id) {
-  const { error } = await requireAdmin(env, req);
+  const { error } = await requireLessons(env, req);
   if (error) return error;
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(id).first();
   if (!video) return fail(env, req, 404, "الدرس غير موجود.");
@@ -447,7 +452,7 @@ async function updateVideo(env, req, id) {
 }
 
 async function setVideoVisibility(env, req, id) {
-  const { error } = await requireAdmin(env, req);
+  const { error } = await requireLessons(env, req);
   if (error) return error;
   const b = await body(req);
   const hidden = b.hidden ? 1 : 0;
@@ -458,7 +463,7 @@ async function setVideoVisibility(env, req, id) {
 }
 
 async function deleteVideo(env, req, id) {
-  const { error } = await requireAdmin(env, req);
+  const { error } = await requireLessons(env, req);
   if (error) return error;
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(id).first();
   if (!video) return fail(env, req, 404, "الدرس غير موجود، ربما حُذف من قبل.");
@@ -476,7 +481,7 @@ async function deleteVideo(env, req, id) {
 // ---- Streaming (enrolled students / admin) ----
 async function canWatch(env, user, video) {
   if ((user.status || "approved") === "rejected") return false;
-  if (user.role === "admin") return true;
+  if (["admin","teacher"].includes(user.role)) return true;
   if (video.is_hidden) return false;
   const row = await env.DB.prepare(
     `SELECT 1 AS ok FROM access_grants g JOIN enrollments e
@@ -579,9 +584,55 @@ async function stream(env, req, url, id) {
 }
 
 
+
+// ---- حسابات الأدوار (المدير العام فقط) ----
+async function listStaff(env, req) {
+  const { error } = await requireAdmin(env, req);
+  if (error) return error;
+  const rows = (await env.DB.prepare(
+    "SELECT id,first_name,last_name,email,role,status,created_at FROM users WHERE role IN ('admin','registrar','teacher') ORDER BY created_at ASC").all()).results;
+  return json(env, req, { staff: rows.map((u) => ({ ...publicUser(u), createdAt: u.created_at })) });
+}
+async function createStaff(env, req) {
+  const { error } = await requireAdmin(env, req);
+  if (error) return error;
+  const b = await body(req);
+  const firstName = String(b.firstName || "").trim();
+  const lastName = String(b.lastName || "").trim();
+  const email = String(b.email || "").trim().toLowerCase();
+  const password = String(b.password || "");
+  const role = ["admin", "registrar", "teacher"].includes(b.role) ? b.role : null;
+  if (!validName(firstName) || !validName(lastName)) return fail(env, req, 400, "اكتب اسماً صحيحاً.");
+  if (!validEmail(email)) return fail(env, req, 400, "اكتب بريداً إلكترونياً صحيحاً.");
+  if (!validPassword(password)) return fail(env, req, 400, PASSWORD_MSG);
+  if (!role) return fail(env, req, 400, "اختر الدور: مدير عام أو مسجل أو أستاذ.");
+  const exists = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
+  if (exists) return fail(env, req, 409, "يوجد حساب بهذا البريد أصلاً.");
+  const { hash, salt } = await hashPassword(password);
+  const id = uid();
+  await env.DB.prepare(
+    "INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,status,created_at) VALUES(?,?,?,?,?,?,?,'approved',?)")
+    .bind(id, firstName, lastName, email, hash, salt, role, now()).run();
+  return json(env, req, { ok: true, message: "أُنشئ الحساب. سلّم صاحبه البريد وكلمة المرور بنفسك." }, 201);
+}
+async function setStaffRole(env, req, id) {
+  const { user, error } = await requireAdmin(env, req);
+  if (error) return error;
+  if (id === user.id) return fail(env, req, 400, "لا يمكنك تغيير دور حسابك بنفسك.");
+  const b = await body(req);
+  if (!["admin", "registrar", "teacher"].includes(b.role))
+    return fail(env, req, 400, "اختر دوراً صحيحاً.");
+  const res = await env.DB.prepare(
+    "UPDATE users SET role=? WHERE id=? AND role IN ('admin','registrar','teacher')")
+    .bind(b.role, id).run();
+  if (!res.meta || !res.meta.changes) return fail(env, req, 404, "الحساب غير موجود.");
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(id).run();
+  return json(env, req, { ok: true, message: "تغيّر الدور، وسيسجل صاحبه دخوله من جديد." });
+}
+
 // ---- Student access eligibility (admin, مبدأ الإسناد) ----
 async function listStudents(env, req, url) {
-  const { error } = await requireAdmin(env, req);
+  const { error } = await requireStudents(env, req);
   if (error) return error;
   const status = ["pending", "approved", "rejected"].includes(url.searchParams.get("status"))
     ? url.searchParams.get("status") : null;
@@ -609,7 +660,7 @@ async function listStudents(env, req, url) {
 }
 
 async function setAccess(env, req, id, action) {
-  const { user: admin, error } = await requireAdmin(env, req);
+  const { user: admin, error } = await requireStudents(env, req);
   if (error) return error;
   const b = await body(req);
   const trackIds = b.trackId === "all" ? TRACKS.map((t) => t.id)
@@ -653,7 +704,7 @@ async function setAccess(env, req, id, action) {
 // إعادة تعيين كلمة مرور طالب من الإدارة (لا خدمة بريد بعد): كلمة جديدة
 // يسلّمها الأدمن للطالب بنفسه، وتُلغى جلسات الطالب الحالية فورًا.
 async function resetStudentPassword(env, req, id) {
-  const { error } = await requireAdmin(env, req);
+  const { error } = await requireStudents(env, req);
   if (error) return error;
   const b = await body(req);
   const password = String(b.password || "");
@@ -770,6 +821,10 @@ export default {
       const videoRenew = path.match(/^\/api\/videos\/([\w-]+)\/stream-token\/renew$/);
       if (videoRenew && req.method === "POST") return renewStreamToken(env, req, videoRenew[1]);
 
+      if (path === "/api/admin/staff" && req.method === "GET") return listStaff(env, req);
+      if (path === "/api/admin/staff" && req.method === "POST") return createStaff(env, req);
+      const staffRole = path.match(/^\/api\/admin\/staff\/([\w-]+)\/role$/);
+      if (staffRole && req.method === "POST") return setStaffRole(env, req, staffRole[1]);
       if (path === "/api/admin/students" && req.method === "GET") return listStudents(env, req, url);
       const accessAction = path.match(/^\/api\/admin\/students\/([\w-]+)\/access$/);
       if (accessAction && req.method === "POST") {
