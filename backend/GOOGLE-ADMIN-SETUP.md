@@ -4,6 +4,13 @@
 الزر يظهر تلقائيًا في صفحة الدخول عند وضع إعدادات Firebase، والخادم
 يقبل بريد الإدارة الموثّق فقط، والدخول بالبريد وكلمة المرور يبقى يعمل.
 
+الحالة الحالية (تحقق 2026-12-21): **غير مفعّل** —
+`window.NOOR_FIREBASE_CONFIG = null` في `js/config.js`،
+و`FIREBASE_PROJECT_ID` غير مضبوط في Worker (سطر معلّق في
+`wrangler.toml`)، فزر Google مخفي والخادم يرد 501 على
+`POST /api/auth/google-admin`. لا تدّعِ تفعيله قبل إتمام
+الخطوات أدناه واختبارها.
+
 ## يلزم من عمار / الأكاديمية
 1. حساب Google حقيقي للإدارة (Gmail أو Google Workspace). بريد
    info@alwarithtech.com يعمل فقط إن كان حساب Workspace فعليًا؛
