@@ -231,7 +231,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
 (() => {
   const form = $("signupForm");
   if (!form) return;
-  setupPasswordToggle();
+  // العين وشريط القوة والمتطلبات: js/password-ui.js (Premium Password UI)
   setupGoogleButton();
   // اختيار المسار مسبقًا من زر «سجّل في المسار» (?track=english)
   const wanted = new URLSearchParams(location.search).get("track");
@@ -246,33 +246,10 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
 
   const password = $("password");
   const confirmPassword = $("confirmPassword");
-  const fill = $("strengthFill");
-  const text = $("strengthText");
   const matchMsg = $("matchMsg");
 
-  const COMMON = ["12345678","123456789","password","password1","qwerty123",
-    "11111111","00000000","abcd1234","admin123","noor1234"];
-  const passwordOk = (v) => v.length >= 8 && v.length <= 128 &&
-    !COMMON.includes(v.toLowerCase()) && !/^(.)\1+$/.test(v) &&
-    ([ /\p{L}/u, /\d/, /[^\p{L}\d\s]/u ].filter((r) => r.test(v)).length >= 2 ||
-     v.length >= 14);
-  const scorePassword = (v) => {
-    if (!v) return 0;
-    if (!passwordOk(v)) return 1;
-    const kinds = [/\p{L}/u, /\d/, /[^\p{L}\d\s]/u].filter((r) => r.test(v)).length;
-    return (v.length >= 12 && kinds >= 2) || kinds >= 3 ? 3 : 2;
-  };
-  const LEVELS = [
-    { w: "0%", c: "transparent", t: "قوة كلمة المرور", tc: "var(--muted)" },
-    { w: "33%", c: "var(--red)", t: "ضعيفة: اجمع حروفًا وأرقامًا", tc: "var(--red)" },
-    { w: "66%", c: "var(--orange)", t: "متوسطة", tc: "var(--orange)" },
-    { w: "100%", c: "var(--green)", t: "قوية", tc: "var(--green)" }
-  ];
-  const updateStrength = () => {
-    const l = LEVELS[scorePassword(password.value)];
-    fill.style.width = l.w; fill.style.background = l.c;
-    text.textContent = l.t; text.style.color = l.tc;
-  };
+  // نفس سياسة الخادم حرفيًا عبر المكوّن المشترك، بلا تشديد
+  const passwordOk = (v) => window.NoorPassword.ok(v);
   const updateMatch = () => {
     if (!confirmPassword.value) matchMsg.textContent = "";
     else if (password.value === confirmPassword.value) {
@@ -282,7 +259,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
     }
   };
   form.addEventListener("input", clearStatus);
-  password.addEventListener("input", () => { updateStrength(); updateMatch(); });
+  password.addEventListener("input", updateMatch);
   confirmPassword.addEventListener("input", updateMatch);
 
   form.addEventListener("submit", async (event) => {

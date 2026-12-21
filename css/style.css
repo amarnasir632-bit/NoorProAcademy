@@ -749,3 +749,82 @@ html{overscroll-behavior-y:auto}
   .page-auth .input-group input,.input-group select{
     transition-timing-function:cubic-bezier(.3,1.22,.5,1)}
 }
+
+/* ===== Premium Password UI (2026-12-21) =====
+   تسمية عائمة + عين + شريط قوة أحمر/برتقالي/أخضر + 5 متطلبات.
+   نفس هوية نور الخضراء والزجاجي؛ RTL بخصائص منطقية فقط. */
+.pw-float{position:relative}
+.input-group .pw-float>input{width:100%;padding:20px 14px 10px;
+  padding-inline-end:46px}
+.pw-float input:focus{transform:none} /* التسمية ثابتة على الحقل */
+.pw-float>label{position:absolute;inset-inline-start:10px;top:50%;
+  transform:translateY(-50%);margin:0;padding:1px 6px;border-radius:999px;
+  font-size:14px;font-weight:700;color:var(--muted);pointer-events:none;
+  background:transparent;transition:top .22s ease,transform .22s ease,
+  font-size .22s ease,color .22s ease,background .22s ease,box-shadow .22s ease}
+.pw-float input:focus+label,
+.pw-float input:not(:placeholder-shown)+label{top:0;font-size:12px;
+  color:var(--deep);background:rgba(255,255,255,.95);
+  box-shadow:0 4px 14px rgba(7,60,54,.14)}
+.pw-float .toggle-password{top:50%}
+
+.pw-premium{margin-top:10px}
+.pw-meter{display:flex;align-items:center;gap:10px}
+.pw-meter-track{flex:1;height:6px;border-radius:999px;overflow:hidden;
+  background:rgba(7,94,84,.14)}
+.pw-meter-fill{height:100%;width:0;border-radius:999px;
+  transition:width .35s cubic-bezier(.22,1,.36,1),background .35s ease,
+  box-shadow .35s ease}
+.pw-premium.is-weak .pw-meter-fill{background:var(--red);
+  box-shadow:0 0 10px rgba(239,68,68,.55)}
+.pw-premium.is-medium .pw-meter-fill{background:var(--orange);
+  box-shadow:0 0 10px rgba(245,158,11,.55)}
+.pw-premium.is-strong .pw-meter-fill{background:var(--green);
+  box-shadow:0 0 10px rgba(16,185,129,.55)}
+.pw-meter-text{font-size:14px;font-weight:700;color:var(--muted);
+  min-width:64px;transition:color .35s ease}
+.pw-premium.is-weak .pw-meter-text{color:var(--red)}
+.pw-premium.is-medium .pw-meter-text{color:var(--orange)}
+.pw-premium.is-strong .pw-meter-text{color:var(--green)}
+
+.pw-reqs{list-style:none;margin:10px 0 0;padding:12px 14px;
+  display:grid;gap:7px;border-radius:16px;
+  background:rgba(255,255,255,.55);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 8px 24px rgba(7,60,54,.07);
+  backdrop-filter:blur(12px) saturate(140%);
+  -webkit-backdrop-filter:blur(12px) saturate(140%)}
+.pw-reqs li{display:flex;align-items:center;gap:8px;font-size:14px;
+  line-height:1.5;color:var(--muted);transition:color .25s ease}
+.pw-check{flex:none;width:20px;height:20px;border-radius:50%;
+  display:grid;place-items:center;color:transparent;
+  background:rgba(7,94,84,.1);
+  transition:background .25s ease,color .25s ease,transform .25s ease}
+.pw-check svg{width:12px;height:12px}
+.pw-reqs li.met{color:var(--ink)}
+.pw-reqs li.met .pw-check{background:var(--green);color:#fff;
+  transform:scale(1.08)}
+
+/* نافذة إعادة تعيين كلمة مرور الطالب (بدل prompt) */
+.pw-dialog{border:0;border-radius:24px;padding:0;margin:auto;
+  width:min(440px,92vw);color:var(--ink);
+  background:rgba(255,255,255,.9);
+  box-shadow:0 24px 60px rgba(7,60,54,.28),inset 0 1px 0 rgba(255,255,255,.85);
+  backdrop-filter:blur(18px) saturate(145%);
+  -webkit-backdrop-filter:blur(18px) saturate(145%)}
+.pw-dialog::backdrop{background:rgba(7,60,54,.45);
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.pw-dialog[open]{animation:pwDialogIn .3s cubic-bezier(.22,1,.36,1) both}
+@keyframes pwDialogIn{from{opacity:0;transform:translateY(16px) scale(.97)}
+  to{opacity:1;transform:none}}
+.pw-dialog form{padding:24px}
+.pw-dialog h2{font-size:24px;font-weight:800;line-height:1.3;margin-bottom:8px}
+.pw-dialog .tab-help{margin-bottom:16px}
+.pw-dialog-actions{display:flex;gap:10px;margin-top:16px}
+.pw-dialog-actions .auth-btn{flex:1;margin-top:0}
+.pw-dialog-actions .secondary-btn{flex:0 0 auto}
+
+@media(prefers-reduced-motion:reduce){
+  .pw-float>label,.pw-meter-fill,.pw-meter-text,.pw-reqs li,.pw-check{
+    transition:none}
+  .pw-dialog[open]{animation:none}
+}

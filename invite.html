@@ -20,8 +20,12 @@
           <input type="text" id="name" autocomplete="name" required></div>
         <div class="input-group"><label for="username">اسم المستخدم (بريدك الإلكتروني)</label>
           <input type="email" id="username" placeholder="example@email.com" autocomplete="email" required></div>
-        <div class="input-group"><label for="password">كلمة المرور</label>
-          <input type="password" id="password" autocomplete="new-password" required></div>
+        <div class="input-group">
+          <div class="password-wrapper pw-float">
+            <input type="password" id="password" placeholder=" " autocomplete="new-password" required data-premium-password>
+            <label for="password">كلمة المرور</label>
+          </div>
+        </div>
         <button type="submit" class="auth-btn">إنشاء حسابي</button>
         <div class="form-status" id="formStatus" role="status" aria-live="polite"></div>
       </form>
@@ -30,6 +34,7 @@
   </main>
 </div>
 <script src="js/config.js"></script>
+<script src="js/password-ui.js"></script>
 <script>
 const API_BASE = (window.NOOR_API_BASE || "").replace(/\/$/, "");
 const token = new URLSearchParams(location.search).get("token") || "";
@@ -37,6 +42,11 @@ document.getElementById("inviteAcceptForm").addEventListener("submit", async (e)
   e.preventDefault();
   const box = document.getElementById("formStatus");
   if (!token) { box.className = "form-status show error"; box.textContent = "رابط الدعوة ناقص. اطلب رابطاً جديداً من المدير العام."; return; }
+  if (!window.NoorPassword.ok(document.getElementById("password").value)) {
+    box.className = "form-status show error";
+    box.textContent = "كلمة المرور ضعيفة أو شائعة. اختر 8 أحرف على الأقل تجمع نوعين: حروف وأرقام أو رموز.";
+    document.getElementById("password").focus(); return;
+  }
   try {
     const res = await fetch(API_BASE + "/api/auth/invite/accept", {
       method: "POST", headers: { "Content-Type": "application/json" },

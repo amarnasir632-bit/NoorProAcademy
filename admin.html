@@ -143,7 +143,12 @@
           <div class="input-group"><label>الاسم الأول</label><input type="text" id="stFirst" required></div>
           <div class="input-group"><label>اسم العائلة</label><input type="text" id="stLast" required></div>
           <div class="input-group"><label>البريد الإلكتروني</label><input type="email" id="stEmail" required></div>
-          <div class="input-group"><label>كلمة المرور</label><input type="password" id="stPass" required></div>
+          <div class="input-group">
+            <div class="password-wrapper pw-float">
+              <input type="password" id="stPass" placeholder=" " autocomplete="new-password" required data-premium-password>
+              <label for="stPass">كلمة المرور</label>
+            </div>
+          </div>
           <div class="input-group"><label>الدور</label>
             <input type="hidden" id="stRole" value="teacher">
             <div class="role-picker" data-role-picker="stRole" role="radiogroup" aria-label="الدور">
@@ -175,7 +180,26 @@
     </div>
   </main>
 </div>
+<dialog class="pw-dialog" id="resetPwDialog" aria-labelledby="resetPwTitle">
+  <form id="resetPwForm" novalidate>
+    <h2 id="resetPwTitle">إعادة تعيين كلمة المرور</h2>
+    <p class="tab-help">كلمة مرور جديدة للطالب <strong id="resetPwName"></strong>.
+      ستُلغى جلساته الحالية، وسلّمه الكلمة الجديدة بنفسك.</p>
+    <div class="input-group">
+      <div class="password-wrapper pw-float">
+        <input type="password" id="resetPass" placeholder=" " autocomplete="new-password" required data-premium-password>
+        <label for="resetPass">كلمة المرور الجديدة</label>
+      </div>
+    </div>
+    <div class="form-status" id="resetPwStatus" role="status" aria-live="polite"></div>
+    <div class="pw-dialog-actions">
+      <button type="button" class="secondary-btn" id="resetPwCancel">إلغاء</button>
+      <button type="submit" class="auth-btn" id="resetPwSubmit">تأكيد إعادة التعيين</button>
+    </div>
+  </form>
+</dialog>
 <script src="js/config.js"></script>
+<script src="js/password-ui.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const API_BASE = (window.NOOR_API_BASE || "").replace(/\/$/, "");
@@ -218,6 +242,42 @@ function studentsStatus(type, message) {
   box.className = "form-status show " + type;
   box.textContent = message;
 }
+/* إعادة تعيين كلمة مرور طالب: نافذة Premium بدل prompt،
+   بنفس سياسة الخادم الحالية عبر js/password-ui.js */
+let resetPwStudentId = "";
+function openResetPw(id, name) {
+  resetPwStudentId = id;
+  $("resetPwName").textContent = name || "";
+  $("resetPass").value = "";
+  $("resetPass").dispatchEvent(new Event("input"));
+  $("resetPwStatus").className = "form-status";
+  $("resetPwStatus").textContent = "";
+  $("resetPwDialog").showModal();
+  $("resetPass").focus();
+}
+$("resetPwCancel").addEventListener("click", () => $("resetPwDialog").close());
+$("resetPwForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const pw = $("resetPass").value;
+  const box = $("resetPwStatus");
+  if (!window.NoorPassword.ok(pw)) {
+    box.className = "form-status show error";
+    box.textContent = "كلمة المرور ضعيفة أو شائعة. اختر 8 أحرف على الأقل تجمع نوعين: حروف وأرقام أو رموز.";
+    $("resetPass").focus(); return;
+  }
+  const btn = $("resetPwSubmit");
+  btn.disabled = true;
+  try {
+    const res = await api(`/api/admin/students/${resetPwStudentId}/reset-password`,
+      { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: pw }) });
+    $("resetPwDialog").close();
+    studentsStatus("success", res.message || "أُعيد تعيين كلمة المرور.");
+  } catch (err) {
+    box.className = "form-status show error";
+    box.textContent = err.message;
+  } finally { btn.disabled = false; }
+});
 async function loadPendingStudents() {
   const box = $("pendingStudents");
   try {
@@ -263,19 +323,9 @@ async function loadPendingStudents() {
       }
       box.querySelectorAll(".student-row").forEach((row) => {
         const resetBtn = row.querySelector(".reset-pw-btn");
-        if (resetBtn) resetBtn.addEventListener("click", async () => {
-          const pw = prompt("كلمة المرور الجديدة للطالب (8 أحرف على الأقل تجمع حروفًا وأرقامًا، غير شائعة). ستُلغى جلساته الحالية:");
-          if (pw === null) return;
-          if (pw.length < 8) { studentsStatus("error", "كلمة المرور يجب أن تكون 8 أحرف على الأقل تجمع حروفًا وأرقامًا."); return; }
-          if (!confirm("تأكيد إعادة تعيين كلمة مرور هذا الطالب؟")) return;
-          resetBtn.disabled = true;
-          try {
-            const res = await api(`/api/admin/students/${row.dataset.id}/reset-password`,
-              { method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ password: pw }) });
-            studentsStatus("success", res.message || "أُعيد تعيين كلمة المرور.");
-          } catch (err) { studentsStatus("error", err.message); }
-          finally { resetBtn.disabled = false; }
+        if (resetBtn) resetBtn.addEventListener("click", () => {
+          const nameEl = row.querySelector(".student-info strong");
+          openResetPw(row.dataset.id, nameEl ? nameEl.textContent : "");
         });
         row.querySelectorAll(".access-btn").forEach((btn) =>
           btn.addEventListener("click", async () => {
@@ -528,6 +578,11 @@ document.querySelectorAll("[data-role-picker]").forEach((picker) => {
 });
 $("staffForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!window.NoorPassword.ok($("stPass").value)) {
+    $("staffStatus").className = "form-status show error";
+    $("staffStatus").textContent = "كلمة المرور ضعيفة أو شائعة. اختر 8 أحرف على الأقل تجمع نوعين: حروف وأرقام أو رموز.";
+    $("stPass").focus(); return;
+  }
   try {
     const res = await api("/api/admin/staff", { method: "POST", body: JSON.stringify({
       firstName: $("stFirst").value.trim(), lastName: $("stLast").value.trim(),

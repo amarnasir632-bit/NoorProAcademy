@@ -38,20 +38,17 @@
         </div>
 
         <div class="input-group">
-          <label for="password">كلمة المرور</label>
-          <div class="password-wrapper">
-            <input type="password" id="password" name="password" placeholder="8 أحرف: حروف وأرقام" autocomplete="new-password" minlength="8" required>
-            <button type="button" class="toggle-password" id="togglePassword" aria-label="إظهار كلمة المرور" aria-pressed="false"><svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path d="m3 3 18 18"/></svg></button>
-          </div>
-          <div class="password-strength">
-            <div class="strength-bar"><div id="strengthFill"></div></div>
-            <span id="strengthText" aria-live="polite">قوة كلمة المرور</span>
+          <div class="password-wrapper pw-float">
+            <input type="password" id="password" name="password" placeholder=" " autocomplete="new-password" minlength="8" required data-premium-password>
+            <label for="password">كلمة المرور</label>
           </div>
         </div>
 
         <div class="input-group">
-          <label for="confirmPassword">تأكيد كلمة المرور</label>
-          <input type="password" id="confirmPassword" name="confirmPassword" placeholder="أعد كتابة كلمة المرور" autocomplete="new-password" required>
+          <div class="password-wrapper pw-float">
+            <input type="password" id="confirmPassword" name="confirmPassword" placeholder=" " autocomplete="new-password" required data-premium-password="simple">
+            <label for="confirmPassword">تأكيد كلمة المرور</label>
+          </div>
           <span id="matchMsg" aria-live="polite"></span>
         </div>
 
@@ -101,6 +98,7 @@
 </div>
 
 <script src="js/config.js"></script>
+<script src="js/password-ui.js"></script>
 <script src="js/script.js"></script>
 </body>
 </html>
