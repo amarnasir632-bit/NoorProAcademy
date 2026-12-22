@@ -21,9 +21,10 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
   <nav class="navbar container" aria-label="التنقل الرئيسي">
     <a class="logo" href="index.html" aria-label="Noor Pro Academy - الرئيسية"><img class="logo-icon" src="assets/logo-icon.svg" alt="" width="44" height="44"><span class="logo-text">Noor Pro Academy</span></a>
     <ul class="nav-links" id="nav-links">
-      <li><a href="#top">الرئيسية</a></li>
+      <li><a href="index.html" aria-current="page">الرئيسية</a></li>
       <li><a href="tracks.html">الدورات</a></li>
-      <li><a href="#live">الفصول المباشرة</a></li>
+      <li><a href="live.html">الفصول المباشرة</a></li>
+      <li><a href="faq.html">الأسئلة الشائعة</a></li>
       <li><a href="contact.html">اتصل بنا</a></li>
     </ul>
     <div class="nav-buttons">
@@ -43,44 +44,20 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
       <div class="hero-buttons">
         <a class="primary-btn" href="signup.html">ابدأ التعلم الآن</a>
         <a class="secondary-btn" href="tracks.html#free-lessons">عاين الدورات والدروس المجانية</a>
-        <a class="secondary-btn" href="#tracks">استكشف الدورات</a>
+        <a class="secondary-btn" href="tracks.html">استكشف الدورات</a>
       </div>
     <ul class="hero-trust"><li>تسجيل في 3 خطوات</li><li>منح لكل منهج</li><li>دروس محمية</li><li>وضع داكن</li></ul>
     </div>
-    <div class="hero-visual"><div class="hero-panel"><img src="assets/logo-full.svg" alt="شعار Noor Pro Academy" width="360" height="244"><div class="hero-mini"><div>اللغة الإنجليزية <span>4 مستويات</span></div><div>اللغة العربية <span>4 محاور</span></div><div>الحاسوب <span>3 محاور</span></div></div></div></div><div class="hero-image" hidden><img src="assets/logo-full.svg" alt="شعار Noor Pro Academy" width="360" height="244"></div>
+    <div class="hero-visual"><div class="hero-panel"><img src="assets/logo-full.svg" alt="شعار Noor Pro Academy" width="360" height="244"><div class="hero-mini"><div>اللغة الإنجليزية <span>4 مستويات</span></div><div>اللغة العربية <span>4 محاور</span></div><div>الحاسوب <span>3 محاور</span></div></div></div></div>
   </div>
 </section>
 
-<section class="tracks" id="tracks">
-  <div class="container">
-    <div class="section-header">
-      <h2 class="section-title">المسارات التعليمية</h2>
-      <p class="section-subtitle">اختر المسار الذي يناسب أهدافك وابدأ رحلتك بخطوات واضحة ومنظمة.</p>
-    </div>
-    <div class="cards">
-      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/english.mp4" poster="assets/videos/english.jpg" controls playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار اللغة الإنجليزية" width="720" height="404"></video><div class="card-badge">EN</div></div><h3>اللغة الإنجليزية — من الصفر حتى الاحتراف</h3><p>ابدأ بالمستوى الأول مع الأستاذ نور الدين محمد: كلمات وجمل يومية ومحادثات حقيقية ونطق صحيح، خطوة بخطوة حتى تتحدث بثقة.</p><dl class="card-meta"><div><dt>المستوى</dt><dd>من الصفر</dd></div><div><dt>المنهج</dt><dd>4 مستويات + IELTS</dd></div><div><dt>المدرب</dt><dd>نور الدين محمد</dd></div><div><dt>السعر والوصول</dt><dd>تؤكدهما الإدارة قبل الدفع</dd></div></dl><div class="card-actions"><a class="primary-btn" href="signup.html?track=english">سجّل الآن</a><a class="secondary-btn" href="tracks.html#english">التفاصيل</a></div></div>
-      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/arabic.mp4" poster="assets/videos/arabic.jpg" controls playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار اللغة العربية" width="720" height="404"></video><div class="card-badge">AR</div></div><h3>اللغة العربية</h3><p>إتقان النحو والإملاء والبلاغة والتواصل السليم.</p><dl class="card-meta"><div><dt>المستوى</dt><dd>من الحروف</dd></div><div><dt>المنهج</dt><dd>4 محاور</dd></div><div><dt>المدرب</dt><dd>تعلنه الإدارة</dd></div><div><dt>السعر والوصول</dt><dd>تؤكدهما الإدارة قبل الدفع</dd></div></dl><div class="card-actions"><a class="primary-btn" href="signup.html?track=arabic">سجّل الآن</a><a class="secondary-btn" href="tracks.html#arabic">التفاصيل</a></div></div>
-      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/computer.mp4" poster="assets/videos/computer.jpg" controls playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار الحاسوب" width="720" height="404"></video><div class="card-badge">IT</div></div><h3>الحاسوب</h3><p>أساسيات الحاسوب والتطبيقات المكتبية والمهارات الرقمية الحديثة.</p><dl class="card-meta"><div><dt>المستوى</dt><dd>أساسيات</dd></div><div><dt>المنهج</dt><dd>3 محاور</dd></div><div><dt>المدرب</dt><dd>تعلنه الإدارة</dd></div><div><dt>السعر والوصول</dt><dd>تؤكدهما الإدارة قبل الدفع</dd></div></dl><div class="card-actions"><a class="primary-btn" href="signup.html?track=computer">سجّل الآن</a><a class="secondary-btn" href="tracks.html#computer">التفاصيل</a></div></div>
-    </div>
-  </div>
-</section>
-
-<section class="how" id="how"><div class="container"><div class="section-header"><h2 class="section-title">ماذا يحدث بعد التسجيل؟</h2><p class="section-subtitle">لا دفع قبل أن تعرف السعر ومدة الوصول من الإدارة.</p></div><ol class="steps-grid"><li><span class="step-num">1</span><h3>أنشئ حسابك</h3><p>الاسم والبريد، ثم كلمة المرور، ثم اختر منهجًا أو أكثر.</p></li><li><span class="step-num">2</span><h3>تواصل الإدارة</h3><p>تؤكد لك الإدارة السعر وطريقة الدفع ومدة الوصول قبل أي دفع.</p></li><li><span class="step-num">3</span><h3>منح الوصول</h3><p>تمنحك الإدارة منهجًا معينًا أو كل المناهج حسب اتفاقك معها.</p></li><li><span class="step-num">4</span><h3>ابدأ الدروس</h3><p>تفتح دروس المناهج الممنوحة في لوحتك، وتبقى غير الممنوحة مقفلة.</p></li></ol></div></section>
-<section class="live" id="live">
-  <div class="container">
-    <h2>الفصول المباشرة</h2>
-    <p>يُعلن موعد الفصل المباشر القادم ورابطه للطلاب المسجّلين في لوحتهم، ويصلهم عبر إدارة الأكاديمية.</p>
-    <a class="primary-btn" id="liveJoinBtn" href="login.html">انضم الآن</a>
-  </div>
-</section>
-
-<section class="faq" id="faq"><div class="container"><div class="section-header"><h2 class="section-title">أسئلة شائعة</h2></div><div class="faq-list"><details class="faq-item"><summary>كم سعر كل منهج؟</summary><p>السعر ومدة الوصول وطريقة الدفع تؤكدها الإدارة لك قبل أي دفع، فلا تدفع قبل معرفتها.</p></details><details class="faq-item"><summary>هل أستطيع اختيار أكثر من منهج؟</summary><p>نعم، اختر منهجًا أو أكثر عند إنشاء الحساب، وتمنحك الإدارة كل منهج على حدة أو كل المناهج.</p></details><details class="faq-item"><summary>متى تفتح الدروس؟</summary><p>بعد منح الإدارة الوصول للمنهج؛ تظهر الدروس الممنوحة في لوحة الطالب.</p></details><details class="faq-item"><summary>هل توجد فصول مباشرة؟</summary><p>يُعلن موعد الفصل المباشر ورابطه للطلاب المسجلين في لوحتهم وعبر الإدارة.</p></details><details class="faq-item"><summary>كيف أستفسر قبل التسجيل؟</summary><p>راسلنا واتساب من الزر العائم أسفل الشاشة.</p></details></div></div></section>
 <footer id="contact">
   <div class="container">
     <h3>Noor Pro Academy</h3>
     <p>Together For A Bright Future</p>
     <ul class="footer-links">
-      <li><a href="#tracks">الدورات</a></li>
+      <li><a href="tracks.html">الدورات</a></li>
       <li><a href="contact.html">اتصل بنا</a></li>
       <li><a href="login.html">تسجيل الدخول</a></li>
       <li><a href="signup.html">إنشاء حساب</a></li>
@@ -91,8 +68,8 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
 </footer>
 
 <a class="whatsapp-float" href="https://wa.me/211913409769?text=%D8%A7%D9%84%D8%B3%D9%84%D8%A7%D9%85%20%D8%B9%D9%84%D9%8A%D9%83%D9%85%D8%8C%20%D8%A3%D8%B1%D9%8A%D8%AF%20%D8%A7%D9%84%D8%A7%D8%B3%D8%AA%D9%81%D8%B3%D8%A7%D8%B1%20%D8%B9%D9%86%20%D8%A3%D9%83%D8%A7%D8%AF%D9%8A%D9%85%D9%8A%D8%A9%20%D9%86%D9%88%D8%B1%20%D8%A8%D8%B1%D9%88" target="_blank" rel="noopener" aria-label="راسلنا على واتساب"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.4A8.5 8.5 0 1 1 21 11.5z"/></svg></a>
-<script src="js/config.js"></script>
-<script src="js/theme.js"></script>
-<script src="js/script.js"></script>
+<script defer src="js/config.js"></script>
+<script defer src="js/theme.js"></script>
+<script defer src="js/script.js"></script>
 </body>
 </html>
