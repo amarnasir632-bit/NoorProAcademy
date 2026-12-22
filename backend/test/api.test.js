@@ -560,3 +560,71 @@ test("multi-track signup; admin grants one track then all tracks", async () => {
     { trackId: "all", action: "grant" }, admin), env);
   assert.deepEqual((await r.json()).grantedTracks.sort(), ["arabic", "computer", "english"]);
 });
+
+test("guest catalog: browse without login, free lessons play, locked require login, admin sets free", async () => {
+  const env = makeEnv();
+  let r = await worker.fetch(post("/api/auth/signup", {
+    firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com",
+    password: "adminpass1", terms: true, adminCode: "test-admin-secret-code-123",
+  }), env);
+  const admin = (await r.json()).token;
+  const adminId = env._db.prepare("SELECT id FROM users WHERE email=?")
+    .get("info@alwarithtech.com").id;
+  const ins = env._db.prepare(
+    `INSERT INTO videos(id,title,track_id,r2_key,content_type,size_bytes,status,uploaded_by,created_at,youtube_id,is_free)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
+  ins.run("vid-free", "درس مجاني", "english", "videos/vid-free.mp4", "video/mp4", 4, "ready", adminId, 1, null, 1);
+  ins.run("vid-locked", "درس مقفل", "english", "videos/vid-locked.mp4", "video/mp4", 4, "ready", adminId, 2, null, 0);
+  ins.run("vid-yt-free", "يوتيوب مجاني", "arabic", "youtube:abcdefghijk", "video/youtube", 0, "ready", adminId, 3, "abcdefghijk", 1);
+  ins.run("vid-yt-locked", "يوتيوب مقفل", "arabic", "youtube:lmnopqrstuv", "video/youtube", 0, "ready", adminId, 4, "lmnopqrstuv", 0);
+  env._store.set("videos/vid-free.mp4", Buffer.from("free"));
+  env._store.set("videos/vid-locked.mp4", Buffer.from("lock"));
+
+  // زائر بلا حساب يعاين الكتالوج، ولا يتسرب معرّف يوتيوب المقفل
+  r = await worker.fetch(req("/api/public/catalog"), env);
+  assert.equal(r.status, 200);
+  const catalog = await r.json();
+  const eng = catalog.tracks.find((t) => t.id === "english");
+  assert.deepEqual(eng.lessons.map((l) => [l.id, l.free]),
+    [["vid-free", true], ["vid-locked", false]]);
+  const ar = catalog.tracks.find((t) => t.id === "arabic");
+  assert.equal(ar.lessons[0].youtubeId, "abcdefghijk");
+  assert.equal(ar.lessons[1].youtubeId, null);
+
+  // المجاني يُشاهد بلا دخول (ملف ويوتيوب)، والمقفل يطلب دخول
+  r = await worker.fetch(post("/api/videos/vid-free/stream-token", {}), env);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).url, "/api/videos/vid-free/free-stream");
+  r = await worker.fetch(req("/api/videos/vid-free/free-stream"), env);
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), "free");
+  r = await worker.fetch(post("/api/videos/vid-yt-free/stream-token", {}), env);
+  assert.equal((await r.json()).youtubeId, "abcdefghijk");
+  r = await worker.fetch(post("/api/videos/vid-locked/stream-token", {}), env);
+  assert.equal(r.status, 401);
+  r = await worker.fetch(req("/api/videos/vid-locked/free-stream"), env);
+  assert.equal(r.status, 403);
+
+  // طالب بلا منح يرى المجاني في لوحته
+  r = await worker.fetch(post("/api/auth/signup", {
+    firstName: "طالب", lastName: "زائر", email: "g@b.com", password: "NoorLearn9",
+    terms: true, trackId: "english",
+  }), env);
+  const student = (await r.json()).token;
+  r = await worker.fetch(req("/api/me/dashboard",
+    { headers: { Authorization: "Bearer " + student } }), env);
+  assert.deepEqual((await r.json()).videos.map((v) => v.id).sort(),
+    ["vid-free", "vid-yt-free"]);
+
+  // غير الإدارة لا يحدد المجاني، والإدارة تلغيه فيتوقف بث الزائر فورًا
+  r = await worker.fetch(post("/api/admin/videos/vid-locked/free", { free: true }, student), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(post("/api/admin/videos/vid-free/free", { free: false }, admin), env);
+  assert.equal(r.status, 200);
+  r = await worker.fetch(req("/api/videos/vid-free/free-stream"), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(post("/api/admin/videos/vid-locked/free", { free: true }, admin), env);
+  assert.equal((await r.json()).isFree, true);
+  r = await worker.fetch(req("/api/videos/vid-locked/free-stream"), env);
+  assert.equal(await r.text(), "lock");
+});

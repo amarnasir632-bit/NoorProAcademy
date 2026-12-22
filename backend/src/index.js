@@ -115,6 +115,7 @@ function ensureSchema(env) {
         "ALTER TABLE stream_tokens ADD COLUMN client_hash TEXT",
         "ALTER TABLE videos ADD COLUMN youtube_id TEXT",
         "ALTER TABLE videos ADD COLUMN description TEXT",
+        "ALTER TABLE videos ADD COLUMN is_free INTEGER NOT NULL DEFAULT 0",
       ]) {
         try { await env.DB.prepare(ddl).run(); }
         catch (e) { if (!/duplicate column|already exists/i.test(String(e && e.message || e))) throw e; }
@@ -290,15 +291,15 @@ async function dashboard(env, req, user) {
   const granted = await grantedTracks(env, user);
   const chosen = await chosenTracks(env, user);
   const visible = enrolled.filter((t) => granted.includes(t));
-  let videos = [];
-  if (visible.length || user.role === "admin") {
-    const marks = visible.map(() => "?").join(",");
-    const q = user.role === "admin"
-      ? "SELECT id,track_id,title,size_bytes,created_at,youtube_id,description,description FROM videos WHERE status='ready' ORDER BY created_at ASC"
-      : `SELECT id,track_id,title,size_bytes,created_at,youtube_id FROM videos WHERE status='ready' AND track_id IN (${marks}) ORDER BY created_at ASC`;
-    const stmt = env.DB.prepare(q);
-    videos = (await (visible.length && user.role !== "admin" ? stmt.bind(...visible) : stmt).all()).results;
-  }
+  // الدروس المجانية التي حددتها الإدارة تظهر للطالب أيضًا ولو بلا منح
+  const marks = visible.map(() => "?").join(",");
+  const q = user.role === "admin"
+    ? "SELECT id,track_id,title,size_bytes,created_at,youtube_id,description,is_free FROM videos WHERE status='ready' ORDER BY created_at ASC"
+    : `SELECT id,track_id,title,size_bytes,created_at,youtube_id,description,is_free FROM videos
+       WHERE status='ready' AND (is_free=1${visible.length ? ` OR track_id IN (${marks})` : ""})
+       ORDER BY created_at ASC`;
+  const stmt = env.DB.prepare(q);
+  const videos = (await (visible.length && user.role !== "admin" ? stmt.bind(...visible) : stmt).all()).results;
   return json(env, req, {
     user: publicUser({ ...user, grantedTracks: granted, chosenTrackIds: chosen }),
     tracks: TRACKS.map((t) => ({ ...t, granted: granted.includes(t.id),
@@ -322,6 +323,7 @@ async function uploadInit(env, req) {
   const b = await body(req);
   const title = String(b.title || "").trim();
   const description = String(b.description || "").trim().slice(0, 500);
+  const isFree = b.isFree === true ? 1 : 0;
   const trackId = String(b.trackId || "");
   const size = Number(b.sizeBytes || 0);
   const ext = VIDEO_TYPES[String(b.contentType || "")];
@@ -335,9 +337,9 @@ async function uploadInit(env, req) {
     httpMetadata: { contentType: b.contentType },
   });
   await env.DB.prepare(
-    `INSERT INTO videos(id,track_id,title,r2_key,content_type,size_bytes,status,uploaded_by,created_at,description)
-     VALUES(?,?,?,?,?,?, 'uploading',?,?,?)`)
-    .bind(id, trackId, title, key, b.contentType, size, user.id, now(), description || null).run();
+    `INSERT INTO videos(id,track_id,title,r2_key,content_type,size_bytes,status,uploaded_by,created_at,description,is_free)
+     VALUES(?,?,?,?,?,?, 'uploading',?,?,?,?)`)
+    .bind(id, trackId, title, key, b.contentType, size, user.id, now(), description || null, isFree).run();
   return json(env, req, { videoId: id, key, uploadId: mp.uploadId, partSize: 8 * 1024 * 1024 }, 201);
 }
 
@@ -388,6 +390,8 @@ async function addYoutubeLesson(env, req) {
   const b = await body(req);
   const title = String(b.title || "").trim();
   const trackId = String(b.trackId || "");
+  const isFree = b.isFree === true ? 1 : 0;
+  const description = String(b.description || "").trim().slice(0, 500);
   const m = String(b.youtube || "").match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|^)([\w-]{11})(?:[?&/]|$)/);
   if (!title) return fail(env, req, 400, "اكتب عنوان الدرس.");
   if (!TRACKS.some((t) => t.id === trackId)) return fail(env, req, 400, "اختر مساراً صحيحاً.");
@@ -397,9 +401,9 @@ async function addYoutubeLesson(env, req) {
   if (dup) return json(env, req, { ok: true, videoId: dup.id, duplicate: true });
   const id = uid();
   await env.DB.prepare(
-    `INSERT INTO videos(id,track_id,title,r2_key,content_type,size_bytes,status,uploaded_by,created_at,youtube_id)
-     VALUES(?,?,?,?,?,0,'ready',?,?,?)`)
-    .bind(id, trackId, title, "youtube:" + m[1], "video/youtube", user.id, now(), m[1]).run();
+    `INSERT INTO videos(id,track_id,title,r2_key,content_type,size_bytes,status,uploaded_by,created_at,youtube_id,description,is_free)
+     VALUES(?,?,?,?,?,0,'ready',?,?,?,?,?)`)
+    .bind(id, trackId, title, "youtube:" + m[1], "video/youtube", user.id, now(), m[1], description || null, isFree).run();
   return json(env, req, { ok: true, videoId: id }, 201);
 }
 
@@ -407,12 +411,13 @@ async function listAdminVideos(env, req) {
   const { error } = await requireAdmin(env, req);
   if (error) return error;
   const { results } = await env.DB.prepare(
-    "SELECT id,title,track_id,status,created_at FROM videos ORDER BY created_at DESC").all();
+    "SELECT id,title,track_id,status,created_at,youtube_id,description,is_free FROM videos ORDER BY created_at DESC").all();
   return json(env, req, {
     videos: results.map((v) => ({
       id: v.id, title: v.title, trackId: v.track_id,
       trackTitle: (TRACKS.find((t) => t.id === v.track_id) || {}).title || v.track_id,
-      status: v.status, createdAt: v.created_at,
+      status: v.status, createdAt: v.created_at, youtubeId: v.youtube_id || null,
+      description: v.description || "", isFree: !!v.is_free,
     })),
   });
 }
@@ -433,8 +438,64 @@ async function deleteVideo(env, req, id) {
   });
 }
 
+// ---- كتالوج الزائر: يعاين الدورات والدروس بدون حساب (زي أقواس) ----
+// عناوين ووصف وحالة مجاني/مقفل فقط؛ لا روابط ولا معرّفات يوتيوب لغير
+// المجاني، فلا يتسرب محتوى مدفوع من الكتالوج العام.
+async function publicCatalog(env, req) {
+  const { results } = await env.DB.prepare(
+    `SELECT id,track_id,title,description,is_free,youtube_id FROM videos
+     WHERE status='ready' ORDER BY created_at ASC`).all();
+  return json(env, req, {
+    tracks: TRACKS.map((t) => ({ ...t,
+      lessons: results.filter((v) => v.track_id === t.id).map((v) => ({
+        id: v.id, title: v.title, description: v.description || "",
+        free: !!v.is_free,
+        youtubeId: v.is_free ? (v.youtube_id || null) : null,
+      })),
+    })),
+  });
+}
+
+// بث الدرس المجاني للزائر: يُفحص is_free في كل طلب، فإلغاء الإدارة
+// للمجانية يوقف البث فورًا. غير المجاني لا يمر من هنا أبدًا.
+async function freeStream(env, req, id) {
+  const video = await env.DB.prepare(
+    "SELECT * FROM videos WHERE id=? AND status='ready' AND is_free=1").bind(id).first();
+  if (!video || video.youtube_id)
+    return fail(env, req, 403, "هذا الدرس ليس مجانيًا. سجّل دخولك لمشاهدته.");
+  const range = parseRange(req.headers.get("Range"), video.size_bytes);
+  if (range === "invalid")
+    return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${video.size_bytes}`, ...corsHeaders(env, req) } });
+  const obj = await env.VIDEOS.get(video.r2_key, range ? { range: { offset: range.offset, length: range.length } } : undefined);
+  if (!obj) return fail(env, req, 404, "ملف الفيديو غير موجود في التخزين.");
+  const headers = { "Content-Type": video.content_type, "Accept-Ranges": "bytes",
+    "Cache-Control": "public, max-age=300", ...corsHeaders(env, req) };
+  if (range) {
+    headers["Content-Range"] = `bytes ${range.start}-${range.end}/${video.size_bytes}`;
+    headers["Content-Length"] = String(range.length);
+    return new Response(obj.body, { status: 206, headers });
+  }
+  headers["Content-Length"] = String(video.size_bytes);
+  return new Response(obj.body, { status: 200, headers });
+}
+
+// الإدارة وحدها تحدد الدرس المجاني أو تلغيه
+async function setVideoFree(env, req, id) {
+  const { error } = await requireAdmin(env, req);
+  if (error) return error;
+  const b = await body(req);
+  if (typeof b.free !== "boolean") return fail(env, req, 400, "حدد هل الدرس مجاني أم لا.");
+  const video = await env.DB.prepare("SELECT id,title FROM videos WHERE id=?").bind(id).first();
+  if (!video) return fail(env, req, 404, "الدرس غير موجود.");
+  await env.DB.prepare("UPDATE videos SET is_free=? WHERE id=?").bind(b.free ? 1 : 0, id).run();
+  return json(env, req, { ok: true, isFree: b.free,
+    message: b.free ? "صار الدرس مجانيًا للزوار بدون تسجيل دخول."
+                    : "أُلغيت مجانية الدرس؛ صار يتطلب تسجيل دخول ومنح وصول." });
+}
+
 // ---- Streaming (enrolled students / admin) ----
 async function canWatch(env, user, video) {
+  if (video.is_free) return true; // مجاني حددته الإدارة: للزائر والطالب
   if ((user.status || "approved") === "rejected") return false;
   if (user.role === "admin") return true;
   const row = await env.DB.prepare(
@@ -446,10 +507,15 @@ async function canWatch(env, user, video) {
 }
 
 async function streamToken(env, req, id) {
-  const user = await currentUser(env, req);
-  if (!user) return fail(env, req, 401, "سجّل دخولك أولاً.");
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=? AND status='ready'").bind(id).first();
   if (!video) return fail(env, req, 404, "الفيديو غير موجود.");
+  // زائر بلا حساب: المجاني فقط، وأي إجراء آخر يطلب تسجيل دخول
+  if (video.is_free) {
+    if (video.youtube_id) return json(env, req, { youtubeId: video.youtube_id, title: video.title, free: true });
+    return json(env, req, { url: `/api/videos/${id}/free-stream`, title: video.title, free: true });
+  }
+  const user = await currentUser(env, req);
+  if (!user) return fail(env, req, 401, "سجّل دخولك أولاً لمشاهدة هذا الدرس.");
   if (!(await canWatch(env, user, video)))
     return fail(env, req, 403, "الدروس بانتظار منح الوصول من الإدارة. إن مُنحت الوصول سجّل في المسار أولاً.");
   if (video.youtube_id) return json(env, req, { youtubeId: video.youtube_id, title: video.title });
@@ -720,12 +786,15 @@ export default {
       await ensureSchema(env);
       if (path === "/api/health") return json(env, req, { ok: true, service: "noor-api", features: { studentApproval: true, adminStudents: true, studentAccess: true, contentProtection: true, adminPasswordReset: true, securityHardening: true } });
       if (path === "/api/tracks" && req.method === "GET") return json(env, req, { tracks: TRACKS });
+      if (path === "/api/public/catalog" && req.method === "GET") return publicCatalog(env, req);
       if (path === "/api/auth/signup" && req.method === "POST") return signup(env, req);
       if (path === "/api/auth/login" && req.method === "POST") return login(env, req);
       if (path === "/api/auth/google-admin" && req.method === "POST") return googleAdminLogin(env, req);
       if (path === "/api/auth/forgot" && req.method === "POST")
         return fail(env, req, 501, "استعادة كلمة المرور بالبريد غير مفعّلة بعد. راسل إدارة الأكاديمية عبر واتساب +211913409769 لطلب إعادة تعيينها.");
 
+      const freeStreamRoute = path.match(/^\/api\/videos\/([\w-]+)\/free-stream$/);
+      if (freeStreamRoute && req.method === "GET") return freeStream(env, req, freeStreamRoute[1]);
       const videoStream = path.match(/^\/api\/videos\/([\w-]+)\/stream$/);
       if (videoStream && req.method === "GET") return stream(env, req, url, videoStream[1]);
       const videoToken = path.match(/^\/api\/videos\/([\w-]+)\/stream-token$/);
@@ -754,6 +823,8 @@ export default {
       if (path === "/api/admin/videos/part" && req.method === "PUT") return uploadPart(env, req, url);
       if (path === "/api/admin/videos/complete" && req.method === "POST") return uploadComplete(env, req);
       if (path === "/api/admin/videos/abort" && req.method === "POST") return uploadAbort(env, req);
+      const videoFree = path.match(/^\/api\/admin\/videos\/([\w-]+)\/free$/);
+      if (videoFree && req.method === "POST") return setVideoFree(env, req, videoFree[1]);
       const videoDelete = path.match(/^\/api\/admin\/videos\/([\w-]+)$/);
       if (videoDelete && req.method === "DELETE") return deleteVideo(env, req, videoDelete[1]);
 

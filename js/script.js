@@ -558,15 +558,19 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
         const enrolled = data.enrolled.includes(t.id);
         const hasAccess = granted.includes(t.id) || data.user.role === "admin";
         const count = data.videos.filter((v) => v.track_id === t.id).length;
+        const freeCount = data.videos.filter((v) => v.track_id === t.id && v.is_free).length;
         return `<div class="card"><div class="card-badge">${esc(t.badge)}</div>
           <h3>${esc(t.title)}${t.chosen ? " — من مناهجك المختارة" : ""}</h3>
           <p>${!hasAccess
-            ? "الدروس بانتظار منح الوصول من الإدارة."
+            ? (freeCount ? `${freeCount} درس مجاني متاح الآن، وبقية الدروس بانتظار منح الوصول من الإدارة.`
+                         : "الدروس بانتظار منح الوصول من الإدارة.")
             : enrolled
               ? (count ? `${count} ${count === 1 ? "درس متاح" : "دروس متاحة"} في هذا المسار.` : "لا توجد دروس مرفوعة بعد في هذا المسار.")
               : "لديك أهلية وصول. سجّل في المسار لمشاهدة دروسه."}</p>
           ${!hasAccess
-            ? `<span class="card-link" aria-disabled="true">مقفول حتى منح الوصول</span>`
+            ? (freeCount
+                ? `<button type="button" class="card-link open-track-btn" data-track="${esc(t.id)}">شاهد الدروس المجانية ←</button>`
+                : `<span class="card-link" aria-disabled="true">مقفول حتى منح الوصول</span>`)
             : enrolled
               ? `<button type="button" class="card-link open-track-btn" data-track="${esc(t.id)}">ادخل المسار ←</button>`
               : `<button type="button" class="card-link enroll-btn" data-track="${esc(t.id)}">سجّل في المسار ←</button>`}
@@ -602,6 +606,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
             `<button type="button" class="lesson-row" data-video="${esc(v.id)}" data-title="${esc(v.title)}">
                ${v.cover_key ? `<img src="${API_BASE}/api/videos/${esc(v.id)}/cover" alt="" style="width:64px;height:40px;object-fit:cover;border-radius:8px">` : `<span class="lesson-num">${i + 1}</span>`}
                <span class="lesson-name">${esc(v.title)}</span>
+               ${v.is_free ? '<span class="badge free-badge">مجاني</span>' : ""}
                <span class="lesson-play" aria-hidden="true">▶</span>
              </button>`).join("")
         : `<p class="track-empty">دروس هذا المسار ستظهر هنا فور رفعها.</p>`;
@@ -621,7 +626,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
           } else {
             yt.hidden = true; yt.removeAttribute("src"); player.hidden = false;
             protectPlayer(player);
-            startProtection(btn.dataset.video, url);
+            if (!url.includes("/free-stream")) startProtection(btn.dataset.video, url);
           }
           const lessonTitle = title || btn.dataset.title;
           current = index;
@@ -652,7 +657,8 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
     const route = () => {
       const m = location.hash.match(/^#track-([\w-]+)$/);
       const track = m && data.tracks.find((t) => t.id === m[1]);
-      if (track && data.enrolled.includes(track.id)) showTrack(track);
+      const hasFree = track && data.videos.some((v) => v.track_id === track.id && v.is_free);
+      if (track && (data.enrolled.includes(track.id) || hasFree)) showTrack(track);
       else showTracks();
     };
     $("backToTracks").addEventListener("click", () => { location.hash = "tracks"; });
@@ -668,3 +674,82 @@ window.__pwError = function () {
   if (!form) return;
   form.classList.remove("shake"); void form.offsetWidth; form.classList.add("shake");
 };
+
+/* ===== كتالوج الزائر: معاينة الدورات بدون حساب، والمجاني يُشاهد،
+   وأي إجراء آخر (درس مقفل/تسجيل في منهج) يطلب تسجيل دخول ===== */
+(() => {
+  const box = $("guestCatalog");
+  if (!box) return;
+  const esc = (t) => String(t ?? "").replace(/[&<>\"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const requireLogin = (trackId) => {
+    let dlg = $("guestLoginDialog");
+    if (!dlg) {
+      dlg = document.createElement("dialog");
+      dlg.id = "guestLoginDialog"; dlg.className = "pw-dialog guest-dialog";
+      dlg.innerHTML = `<form method="dialog">
+        <h2>سجّل دخولك للمتابعة</h2>
+        <p class="tab-help">المعاينة والدروس المجانية بدون حساب، لكن هذا الإجراء يحتاج حسابًا ومنح وصول من الإدارة.</p>
+        <div class="pw-dialog-actions">
+          <a class="auth-btn" href="login.html" style="text-align:center">تسجيل الدخول</a>
+          <a class="secondary-btn" id="guestSignupLink" href="signup.html">إنشاء حساب</a>
+          <button type="submit" class="secondary-btn">إغلاق</button>
+        </div></form>`;
+      document.body.appendChild(dlg);
+    }
+    const link = dlg.querySelector("#guestSignupLink");
+    if (link) link.href = "signup.html" + (trackId ? "?track=" + encodeURIComponent(trackId) : "");
+    if (typeof dlg.showModal === "function") dlg.showModal();
+    else window.location.href = "login.html";
+  };
+  const playFree = async (lesson, trackTitle) => {
+    const playerBox = $("guestPlayerBox"), player = $("guestPlayer"), yt = $("guestYoutube");
+    try {
+      const data = await api(`/api/videos/${lesson.id}/stream-token`, { method: "POST", body: "{}" });
+      if (data.youtubeId) {
+        player.pause(); player.hidden = true;
+        yt.hidden = false;
+        yt.src = "https://www.youtube-nocookie.com/embed/" + data.youtubeId + "?autoplay=1&rel=0";
+      } else {
+        yt.hidden = true; yt.removeAttribute("src"); player.hidden = false;
+        player.src = API_BASE + data.url;
+        player.play().catch(() => {});
+      }
+      playerBox.hidden = false;
+      $("guestNowPlaying").textContent = (data.title || lesson.title) + " — درس مجاني · " + trackTitle;
+      playerBox.scrollIntoView({ behavior: "smooth", block: "center" });
+    } catch (e) { requireLogin(lesson.trackId); }
+  };
+  (async () => {
+    try {
+      const data = await api("/api/public/catalog");
+      const total = data.tracks.reduce((n, t) => n + t.lessons.length, 0);
+      if (!total) {
+        box.innerHTML = '<p class="track-empty">لا توجد دروس منشورة بعد. عاين تفاصيل المناهج فوق، وسجّل حسابك ليصلك جديدها.</p>';
+        return;
+      }
+      box.innerHTML = data.tracks.map((t) => `
+        <div class="guest-track">
+          <h3>${esc(t.title)} <span class="guest-count">${t.lessons.length} ${t.lessons.length === 1 ? "درس" : "دروس"} · ${t.lessons.filter((l) => l.free).length} مجاني</span></h3>
+          <div class="track-lessons">${t.lessons.length ? t.lessons.map((l, i) => `
+            <button type="button" class="lesson-row guest-lesson" data-id="${esc(l.id)}"
+              data-free="${l.free ? "1" : ""}" data-track="${esc(t.id)}" data-title="${esc(l.title)}">
+              <span class="lesson-num">${i + 1}</span>
+              <span class="lesson-name">${esc(l.title)}${l.description ? `<small class="guest-desc">${esc(l.description)}</small>` : ""}</span>
+              ${l.free ? '<span class="badge free-badge">مجاني</span><span class="lesson-play" aria-hidden="true">▶</span>'
+                       : '<span class="badge lock-badge">مقفل</span><span class="lesson-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>'}
+            </button>`).join("") : '<p class="track-empty">لا دروس منشورة في هذا المنهج بعد.</p>'}
+          </div>
+        </div>`).join("");
+      box.querySelectorAll(".guest-lesson").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          if (btn.dataset.free)
+            playFree({ id: btn.dataset.id, title: btn.dataset.title, trackId: btn.dataset.track },
+              btn.closest(".guest-track").querySelector("h3").textContent);
+          else requireLogin(btn.dataset.track);
+        }));
+    } catch (e) {
+      box.innerHTML = '<p class="track-empty">تعذر تحميل الدروس الآن. عاين تفاصيل المناهج فوق وحاول مرة أخرى.</p>';
+    }
+  })();
+})();

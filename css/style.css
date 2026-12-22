@@ -1137,3 +1137,212 @@ html.dark .card-actions .secondary-btn{background:#21443E;color:#8CE0D1;border-c
 @media(max-width:900px){.steps-grid{grid-template-columns:1fr 1fr}.hero-trust{justify-content:center}}
 @media(max-width:560px){.steps-grid{grid-template-columns:1fr}.card-actions{flex-direction:column;align-items:stretch}.whatsapp-float{bottom:14px;inset-inline-end:14px}}
 @media(prefers-reduced-motion:reduce){.card,.whatsapp-float{transition:none}}
+
+/* ===== ستايل لوحة الدخول على كامل الموقع (2026-12-22، بأمر عمار) =====
+   نفس لغة صفحة الدخول في كل صفحة: تدرج أخضر وكرات ضوئية، لوحات
+   زجاجية blur(18px) saturate(145%) بلا إطار وزوايا 40، حقول وأزرار
+   كبسولية، وضغط غائر طيلة الضغط. الهوية الخضراء وCairo كما هما،
+   والزر الهارب وحبله في الدخول فقط لا يُعمَّمان. */
+:root{
+  --glass:rgba(255,255,255,.72);
+  --glass-strong:rgba(255,255,255,.88);
+  --glass-deep:rgba(7,74,66,.42);
+  --glass-blur:blur(18px) saturate(145%);
+  --glass-shadow:0 24px 60px rgba(7,60,54,.22),inset 0 1px 0 rgba(255,255,255,.82);
+  --radius-panel:40px;--radius-card:32px;--radius-row:24px;
+  --press-shadow:inset 0 6px 14px rgba(0,0,0,.38),inset 0 -1px 0 rgba(255,255,255,.18),0 2px 6px rgba(7,60,54,.25);
+}
+/* خلفية الموقع كله: تدرج الدخول نفسه ثابتًا حتى يعمل التمويه فوقه */
+body{position:relative;isolation:isolate;
+  background:linear-gradient(135deg,#e8f7f3 0%,#cdeee6 38%,#9fd8cb 72%,#5fb3a4 100%);
+  background-attachment:fixed;color:var(--ink)}
+body:not(.page-login)::before,body:not(.page-login)::after{content:"";position:fixed;z-index:-1;
+  border-radius:50%;pointer-events:none;will-change:transform}
+body:not(.page-login)::before{width:min(42vw,460px);aspect-ratio:1;top:-150px;inset-inline-start:-110px;
+  background:rgba(255,255,255,.42);animation:loginOrbFloat 9s ease-in-out infinite}
+body:not(.page-login)::after{width:min(36vw,380px);aspect-ratio:1;bottom:-140px;inset-inline-end:12%;
+  background:rgba(15,157,138,.28);animation:loginOrbFloat 11s ease-in-out -4s infinite}
+/* الأقسام شفافة: التدرج والكرات خلف اللوحات الزجاجية */
+.hero,.tracks,.how,.faq,.contact-page,.dashboard-hero{background:transparent}
+.hero::before,.hero::after{display:none}
+.live{background:var(--glass-deep);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  color:#fff;border-radius:var(--radius-panel);margin-inline:auto;width:min(1120px,92%)}
+.live p{color:#e4fffa}
+.live .primary-btn,html.dark .live .primary-btn{background:#fff;color:var(--deep)}
+footer{background:rgba(9,47,43,.92);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  border-radius:var(--radius-panel) var(--radius-panel) 0 0;margin-top:64px}
+/* الترويسة زجاجية لاصقة، وقائمة الجوال لوحة زجاجية */
+header{background:var(--glass);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  box-shadow:0 12px 32px rgba(7,60,54,.14)}
+@media(max-width:850px){.nav-links{background:var(--glass-strong);backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);border-radius:var(--radius-row);box-shadow:var(--glass-shadow)}}
+/* اللوحات والبطاقات: زجاج الدخول نفسه */
+.card,.faq-item,.steps-grid li,.contact-option,.hero-panel,.track-playlist,
+.pending-box,.track-empty,.pw-reqs,.pw-dialog{
+  background:var(--glass);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  border:0;border-radius:var(--radius-card);box-shadow:var(--glass-shadow)}
+.card:hover,.contact-option:hover{box-shadow:0 28px 64px rgba(7,60,54,.26),inset 0 1px 0 rgba(255,255,255,.85)}
+.card-media{border-radius:var(--radius-card) var(--radius-card) 0 0}
+.hero-panel{border-radius:var(--radius-panel)}
+.card-meta,.hero-mini div,.track-enroll,.lesson-row,.student-row,
+body .overview-card{background:rgba(255,255,255,.55);backdrop-filter:blur(12px) saturate(140%);
+  -webkit-backdrop-filter:blur(12px) saturate(140%);border:0;border-radius:var(--radius-row);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 8px 24px rgba(7,60,54,.07)}
+.lesson-row.active{background:rgba(217,240,233,.85);box-shadow:inset 0 0 0 2px var(--deep)}
+.hero-image img,.contact-logo{border-radius:var(--radius-card);box-shadow:var(--glass-shadow)}
+.player-frame{border-radius:var(--radius-card)}
+/* صفحات نصية (خصوصية/شروط): المحتوى لوحة زجاجية */
+.page-home main.container{background:var(--glass);backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);border-radius:var(--radius-panel);
+  box-shadow:var(--glass-shadow);margin-block:32px}
+/* صفحات الحساب كلها (تسجيل/دعوة/إدارة) كلوحة الدخول */
+.page-auth .auth-wrapper{position:relative;isolation:isolate;overflow:hidden;
+  background:radial-gradient(circle at 18% 18%,rgba(255,255,255,.72),transparent 34%),
+  radial-gradient(circle at 84% 82%,rgba(127,227,207,.34),transparent 38%),
+  linear-gradient(135deg,rgba(246,250,249,.72),rgba(205,238,230,.46) 42%,rgba(7,94,84,.34))}
+.page-auth .auth-form-side{background:transparent;padding:36px clamp(20px,4vw,56px)}
+.page-auth .form-container{position:relative;padding:clamp(26px,4vw,38px);border:0;
+  border-radius:var(--radius-panel);background:var(--glass);box-shadow:var(--glass-shadow);
+  backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  animation:loginGlassIn .45s cubic-bezier(.22,1,.36,1) both}
+.page-auth .admin-container{max-width:760px}
+.page-auth .auth-image-side{background:transparent;overflow:visible}
+.page-auth .auth-image-side::before,.page-auth .auth-image-side::after{display:none}
+.page-auth .image-overlay{padding:clamp(28px,4vw,42px);border:0;border-radius:var(--radius-panel);
+  background:var(--glass-deep);color:#fff;
+  box-shadow:0 24px 60px rgba(4,47,43,.24),inset 0 1px 0 rgba(255,255,255,.28);
+  backdrop-filter:blur(16px) saturate(135%);-webkit-backdrop-filter:blur(16px) saturate(135%)}
+.page-auth .logo{display:flex;justify-content:center;width:fit-content;margin-inline:auto;text-align:center}
+.page-auth .form-container h1,.page-auth .subtitle{text-align:center}
+.page-auth .logo-icon{border-radius:16px}
+/* حقول كبسولية في كل الموقع كحقول الدخول */
+.input-group input[type=text],.input-group input[type=email],.input-group input[type=password],
+.input-group input[type=url],.input-group select,.input-group input[type=file],
+input[type=search],body .big-url{
+  min-height:60px;border-radius:999px;padding-block:14px;padding-inline:26px;
+  background:rgba(255,255,255,.9);border:1.5px solid rgba(7,94,84,.55);color:#102a2a;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}
+.input-group input:focus,.input-group select:focus,input[type=search]:focus,body .big-url:focus{
+  border-color:var(--deep);outline:none;
+  box-shadow:0 0 0 4px rgba(15,157,138,.18),0 12px 26px rgba(7,60,54,.12)}
+.input-group input::placeholder,input[type=search]::placeholder{color:#71858a;opacity:1}
+.password-wrapper input{padding-inline-end:56px}
+.pw-float>input{padding:20px 26px 10px;padding-inline-end:56px}
+.pw-float>label{inset-inline-start:18px}
+.toggle-password{inset-inline-end:14px}
+.input-group input[type=file]::file-selector-button{border-radius:999px}
+/* أزرار كبسولية بضغط غائر في كل الموقع */
+.primary-btn,.secondary-btn,.login-nav-btn,.auth-btn,.google-btn,.step-back,
+body .admin-tabs button,body .choice-row button,body .role-picker button,
+.lesson-nav button,.student-actions button{
+  border-radius:999px;min-height:52px;padding-inline:28px;
+  box-shadow:0 10px 24px rgba(7,60,54,.22),inset 0 2px 0 rgba(255,255,255,.35),inset 0 -3px 0 rgba(0,0,0,.14)}
+.secondary-btn,body .admin-tabs button,body .choice-row button,body .role-picker button{
+  background:rgba(255,255,255,.75);color:var(--deep)}
+.secondary-btn:hover,body .admin-tabs button:hover,body .choice-row button:hover,
+body .role-picker button:hover{background:rgba(255,255,255,.92)}
+body .admin-tabs button.active,body .choice-row button.active{background:var(--main);color:#fff}
+body .role-picker button.active{background:rgba(217,240,233,.9);color:var(--deep);
+  box-shadow:inset 0 0 0 2px var(--deep)}
+.theme-btn{border-radius:50%;width:46px;height:46px;padding:0;display:grid;place-items:center;
+  background:rgba(255,255,255,.75);color:var(--deep);
+  box-shadow:0 6px 18px rgba(7,60,54,.18),inset 0 1px 0 rgba(255,255,255,.8)}
+.primary-btn:active,.secondary-btn:active,.login-nav-btn:active,.auth-btn:active,
+.google-btn:active,.step-back:active,body .admin-tabs button:active,
+body .choice-row button:active,body .role-picker button:active,
+.lesson-nav button:active,.student-actions button:active,.theme-btn:active{
+  filter:brightness(.92);box-shadow:var(--press-shadow)}
+/* زر الدخول الهارب: غائر بالظل فقط، مكانه بيد الجافاسكربت */
+.page-login .login-dock .auth-btn:active{transform:translate(-50%,-50%)}
+/* مربعات المسار وخطوات التسجيل بنفس اللغة */
+.track-box{border-radius:var(--radius-row);background:rgba(255,255,255,.55);
+  backdrop-filter:blur(12px) saturate(140%);-webkit-backdrop-filter:blur(12px) saturate(140%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.8)}
+.track-box:has(input:checked){background:rgba(217,240,233,.9)}
+.signup-steps li span{box-shadow:0 6px 16px rgba(7,60,54,.18)}
+.form-status{border-radius:999px}
+.hero-kicker,.hero-trust li,.card-badge,.step-num,.lesson-num{border-radius:999px}
+.card-badge{width:auto;min-width:48px;padding-inline:14px}
+.whatsapp-float{box-shadow:0 12px 28px rgba(7,60,54,.32),inset 0 2px 0 rgba(255,255,255,.35)}
+.whatsapp-float:active{box-shadow:var(--press-shadow)}
+/* بديل معتم حيث لا يُدعم التمويه */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .card,.faq-item,.steps-grid li,.contact-option,.hero-panel,.track-playlist,
+  .pending-box,.track-empty,.page-auth .form-container,.page-home main.container,
+  header{background:rgba(255,255,255,.96)}
+  .page-auth .image-overlay,.live{background:rgba(7,74,66,.92)}
+}
+/* الوضع الداكن: زجاج داكن كلوحة الدخول الداكنة */
+html.dark body{background:linear-gradient(135deg,#071a18 0%,#0a2421 42%,#063f39 78%,#04211e 100%);
+  background-attachment:fixed;color:#e8f3f1}
+html.dark body:not(.page-login)::before{background:rgba(127,227,207,.12)}
+html.dark body:not(.page-login)::after{background:rgba(15,157,138,.2)}
+html.dark header{background:rgba(13,38,35,.78);box-shadow:0 12px 32px rgba(0,0,0,.45)}
+@media(max-width:850px){html.dark .nav-links{background:rgba(13,38,35,.92)}}
+html.dark .card,html.dark .faq-item,html.dark .steps-grid li,html.dark .contact-option,
+html.dark .hero-panel,html.dark .track-playlist,html.dark .pending-box,
+html.dark .track-empty,html.dark .page-home main.container{
+  background:rgba(13,38,35,.78);color:#e8f3f1;
+  box-shadow:0 24px 60px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.12)}
+html.dark .card-meta,html.dark .hero-mini div,html.dark .track-enroll,
+html.dark .lesson-row,html.dark .student-row,html.dark body .overview-card,
+html.dark .track-box{background:rgba(23,56,52,.72);color:#e8f3f1;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 8px 24px rgba(0,0,0,.35)}
+html.dark .lesson-row.active{background:rgba(33,68,62,.9);box-shadow:inset 0 0 0 2px #8ce0d1}
+html.dark .track-box:has(input:checked){background:rgba(33,68,62,.95)}
+html.dark .live{background:rgba(4,33,30,.62);color:#e8f3f1}
+html.dark footer{background:rgba(4,24,22,.94)}
+html.dark .page-auth .auth-wrapper{background:radial-gradient(circle at 18% 18%,rgba(127,227,207,.14),transparent 34%),
+  radial-gradient(circle at 84% 82%,rgba(15,157,138,.2),transparent 38%),
+  linear-gradient(135deg,rgba(10,36,33,.72),rgba(7,26,24,.6) 42%,rgba(4,33,30,.5))}
+html.dark .page-auth .auth-form-side{background:transparent}
+html.dark .page-auth .form-container{background:rgba(13,38,35,.78);
+  box-shadow:0 24px 60px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.12)}
+html.dark .page-auth .image-overlay{background:rgba(4,33,30,.55)}
+html.dark .input-group input[type=text],html.dark .input-group input[type=email],
+html.dark .input-group input[type=password],html.dark .input-group input[type=url],
+html.dark .input-group select,html.dark .input-group input[type=file],
+html.dark input[type=search],html.dark body .big-url{
+  background:rgba(7,26,24,.85);border-color:rgba(127,227,207,.32);color:#e8f3f1;
+  box-shadow:inset 0 2px 8px rgba(0,0,0,.45)}
+html.dark .secondary-btn,html.dark body .admin-tabs button,html.dark body .choice-row button,
+html.dark body .role-picker button{background:rgba(23,56,52,.85);color:#8ce0d1}
+html.dark body .admin-tabs button.active,html.dark body .choice-row button.active{
+  background:var(--main);color:#fff}
+html.dark .theme-btn{background:rgba(23,56,52,.9);color:#f0cd8a}
+@media(max-width:900px){
+  .page-auth .auth-form-side{min-height:100svh;padding:24px 16px}
+  .page-auth .form-container{border-radius:36px;padding:28px 22px}
+  .card,.faq-item,.steps-grid li,.contact-option{border-radius:28px}
+}
+@media(max-width:420px){
+  .page-auth .auth-form-side{padding:16px 12px}
+  .page-auth .form-container{border-radius:32px;padding:24px 18px}
+  .live,footer{border-radius:32px 32px 0 0}
+  .live{border-radius:32px}
+}
+@media(prefers-reduced-motion:reduce){
+  body:not(.page-login)::before,body:not(.page-login)::after,
+  .page-auth .form-container{animation:none!important}
+}
+/* تجاوز ستايلات inline قديمة تخالف الكبسولي (بحث الطلاب، صفحات نصية) */
+body input[type=search]{border-radius:999px!important;min-height:60px!important;padding-inline:26px!important}
+.page-home main.container{padding:40px clamp(20px,4vw,44px)!important}
+.card-link{border-radius:999px;padding-inline:18px}
+.card-link:active{filter:brightness(.92);box-shadow:var(--press-shadow)}
+
+/* كتالوج الزائر والدروس المجانية (2026-12-22) */
+.guest-catalog{margin-top:64px}
+.guest-track{margin-bottom:32px}
+.guest-track h3{font-size:24px;font-weight:800;margin-bottom:16px}
+.guest-count{font-size:14px;font-weight:700;color:var(--deep);background:rgba(217,240,233,.9);
+  border-radius:999px;padding:4px 14px;margin-inline-start:8px;white-space:nowrap}
+.guest-desc{display:block;font-size:14px;color:var(--muted);font-weight:400}
+.badge{font-size:14px;font-weight:800;border-radius:999px;padding:4px 14px;white-space:nowrap}
+.free-badge{background:var(--main);color:#fff}
+.lock-badge{background:rgba(7,94,84,.12);color:var(--deep)}
+.guest-dialog .pw-dialog-actions{align-items:center;flex-wrap:wrap}
+.guest-dialog .auth-btn{flex:1}
+html.dark .guest-count{background:rgba(33,68,62,.9);color:#8ce0d1}
+html.dark .lock-badge{background:rgba(127,227,207,.14);color:#8ce0d1}
+html.dark .guest-desc{color:#b2c4c0}

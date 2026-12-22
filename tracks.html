@@ -36,7 +36,7 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
   <div class="container">
     <div class="section-header">
       <h1 class="section-title">المسارات التعليمية</h1>
-      <p class="section-subtitle">وصف كل مسار ومنهجه على مستويات، لتختار ما يناسب هدفك قبل التسجيل.</p>
+      <p class="section-subtitle">عاين الدورات ودروسها بدون تسجيل دخول، وشاهد الدروس المجانية التي حددتها الإدارة. أي إجراء آخر — تسجيل في منهج أو مشاهدة درس مقفل — يطلب تسجيل دخول.</p>
       <p class="draft-note">قد تُحدَّث تفاصيل المناهج من إدارة الأكاديمية.</p>
     </div>
 
@@ -83,6 +83,21 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
         <h3>ماذا ستتعلم؟</h3><ul class="learn-list"><li>إدارة الملفات ونظام التشغيل</li><li>تطبيقات مكتبية</li><li>إنترنت وبريد آمن</li></ul><dl class="card-meta"><div><dt>المستوى</dt><dd>أساسيات للمبتدئ</dd></div><div><dt>المدرب</dt><dd>تعلنه الإدارة</dd></div><div><dt>المتطلبات</dt><dd>هاتف أو حاسوب واتصال بالإنترنت</dd></div><div><dt>السعر والوصول</dt><dd>تؤكدهما الإدارة قبل الدفع</dd></div></dl><div class="track-enroll"><p>سجّل واختر هذا المنهج أو أكثر؛ تفتح الدروس بعد منح الإدارة الوصول.</p><a class="primary-btn" href="signup.html?track=computer">سجّل في هذا المنهج</a></div>
       </article>
     </div>
+
+    <section class="guest-catalog" id="free-lessons" aria-label="دروس الدورات للزوار">
+      <div class="section-header">
+        <h2 class="section-title">دروس الدورات</h2>
+        <p class="section-subtitle">المجاني تشاهده الآن بدون حساب، والمقفل يطلب تسجيل دخول ومنح وصول من الإدارة.</p>
+      </div>
+      <div id="guestCatalog"><p class="track-empty">جارٍ تحميل الدروس...</p></div>
+      <div id="guestPlayerBox" class="track-player" hidden>
+        <div class="player-frame">
+          <video id="guestPlayer" controls playsinline preload="metadata" controlslist="nodownload noremoteplayback" disablepictureinpicture></video>
+          <iframe id="guestYoutube" title="درس مجاني" hidden allowfullscreen referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" style="width:100%;aspect-ratio:16/9;border:0"></iframe>
+        </div>
+        <h3 id="guestNowPlaying" class="now-playing"></h3>
+      </div>
+    </section>
 
     <!-- هيكل آراء الطلاب: مخفي حتى تتوفر آراء موثقة تعتمدها الإدارة؛ لا تُعرض بيانات غير مؤكدة. -->
     <section class="testimonials" id="testimonials" hidden aria-label="آراء الطلاب">

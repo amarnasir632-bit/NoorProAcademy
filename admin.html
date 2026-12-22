@@ -103,6 +103,7 @@
             <option value="computer">الحاسوب</option>
           </select>
         </div>
+        <label class="terms"><input type="checkbox" id="uploadFree"> فيديو مجاني للزوار بدون تسجيل دخول</label>
         <div class="input-group">
           <label for="file">ملف الفيديو (MP4 / WebM / MOV)</label>
           <input type="file" id="file" accept="video/mp4,video/webm,video/quicktime" required>
@@ -131,6 +132,7 @@
           <input type="url" class="big-url" id="ytUrl" placeholder="الصق رابط يوتيوب هنا: https://youtu.be/..." required>
           <div class="yt-state" id="ytState"></div>
           <div class="yt-preview" id="ytPreview"></div></div>
+        <label class="terms"><input type="checkbox" id="ytFree"> فيديو مجاني للزوار بدون تسجيل دخول</label>
         <button type="submit" class="auth-btn">إضافة الدرس</button>
         <div class="form-status" id="ytStatus" role="status" aria-live="polite"></div>
       </form>
@@ -388,13 +390,14 @@ async function loadLessons() {
     box.innerHTML = data.videos.map((v) => `
       <div class="student-row" data-id="${esc(v.id)}">
         <div class="student-info">
-          <strong>${esc(v.title)}${v.hidden ? ' <span class="badge">مخفي</span>' : ''}</strong>
+          <strong>${esc(v.title)}${v.hidden ? ' <span class="badge">مخفي</span>' : ''}${v.isFree ? ' <span class="badge free-badge">مجاني للزوار</span>' : ''}</strong>
           <small>${esc(v.trackTitle)} · ${v.status !== "ready" ? "رفع غير مكتمل" : v.hidden ? "مخفي عن الطلاب" : "ظاهر للطلاب"}
             · ${new Date(v.createdAt * 1000).toLocaleString("ar")}</small>
         </div>
         <div class="student-actions">
           <button type="button" class="secondary-btn edit-lesson-btn">تعديل</button>
           <button type="button" class="secondary-btn vis-lesson-btn">${v.hidden ? "إظهار" : "إخفاء"}</button>
+          <button type="button" class="secondary-btn free-lesson-btn" data-free="${v.isFree ? "1" : ""}">${v.isFree ? "إلغاء المجانية" : "اجعله مجانيًا"}</button>
           <button type="button" class="secondary-btn delete-lesson-btn">حذف الدرس</button>
         </div>
         <form class="edit-lesson-form" hidden style="width:100%">
@@ -501,6 +504,19 @@ async function loadLessons() {
           await loadLessons();
         } catch (err) {
           lessonsStatus("error", err.message || "تعذر تغيير ظهور الدرس.");
+          e.target.disabled = false;
+        }
+      });
+      row.querySelector(".free-lesson-btn").addEventListener("click", async (e) => {
+        const makeFree = !e.target.dataset.free;
+        e.target.disabled = true;
+        try {
+          const res = await api(`/api/admin/videos/${row.dataset.id}/free`, { method: "POST",
+            body: JSON.stringify({ free: makeFree }) });
+          lessonsStatus("success", res.message || "تم.");
+          await loadLessons();
+        } catch (err) {
+          lessonsStatus("error", err.message || "تعذر تغيير مجانية الدرس.");
           e.target.disabled = false;
         }
       });
@@ -693,7 +709,7 @@ $("uploadForm").addEventListener("submit", async (e) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title, description: $("description").value.trim(), trackId: $("track").value,
-        sizeBytes: file.size, contentType: file.type || "video/mp4",
+        sizeBytes: file.size, contentType: file.type || "video/mp4", isFree: $("uploadFree").checked,
       }),
     });
     const partSize = init.partSize || 8 * 1024 * 1024;
@@ -738,7 +754,7 @@ $("youtubeForm").addEventListener("submit", async (e) => {
     await api("/api/admin/videos/youtube", { method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title: $("ytTitle").value.trim(),
-        trackId: $("ytTrack").value, youtube: $("ytUrl").value.trim() }) });
+        trackId: $("ytTrack").value, youtube: $("ytUrl").value.trim(), isFree: $("ytFree").checked }) });
     box.className = "form-status show success";
     box.textContent = "تمت إضافة درس يوتيوب.";
     $("youtubeForm").reset(); loadLessons();
