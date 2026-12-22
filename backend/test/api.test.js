@@ -694,7 +694,7 @@ test("staff accounts, roles, invites, lesson edit/hide/cover", async () => {
   assert.equal(vids[0].title, "درس معدل");
 });
 
-test("device limit: admin account also capped at three devices, fourth rejected", async () => {
+test("device limit: admin capped at three active devices, new login evicts oldest", async () => {
   const env = makeEnv();
   let r = await worker.fetch(post("/api/auth/signup",
     { firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com", password: "adminpass1",
@@ -704,9 +704,11 @@ test("device limit: admin account also capped at three devices, fourth rejected"
     { email: "info@alwarithtech.com", password: "adminpass1", deviceId }), env);
   r = await login("admin-dev-2"); assert.equal(r.status, 200);
   r = await login("admin-dev-3"); assert.equal(r.status, 200);
-  r = await login("admin-dev-4");
-  assert.equal(r.status, 403);
-  assert.match((await r.json()).error, /ثلاثة أجهزة/);
+  const oldest = env._db.prepare(
+    "SELECT COUNT(*) AS n FROM sessions").get().n;
+  assert.equal(oldest, 3);
+  r = await login("admin-dev-4"); assert.equal(r.status, 200); // يطرد الأقدم لا يُقفل
+  assert.equal(env._db.prepare("SELECT COUNT(*) AS n FROM sessions").get().n, 3);
   r = await login("admin-dev-1"); assert.equal(r.status, 200); // جهاز معروف لا يُقفل
 });
 

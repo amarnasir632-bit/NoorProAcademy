@@ -224,7 +224,17 @@ async function newSession(env, userId, req, deviceId, role) {
     const row = await env.DB.prepare(
       "SELECT COUNT(DISTINCT device_key) AS n FROM sessions WHERE user_id=?")
       .bind(userId).first();
-    if (row && row.n >= MAX_DEVICE_SESSIONS) return null;
+    if (row && row.n >= MAX_DEVICE_SESSIONS) {
+      if (role !== "admin") return null;
+      // الإدارة لا تُقفل خارج حسابها بجلسات متراكمة: دخول جديد يطرد أقدم
+      // جلسة خاملة ويبقى الحد ثلاثة أجهزة نشطة. الطالب يبقى الرابع مرفوضًا.
+      await env.DB.prepare(
+        `DELETE FROM sessions WHERE user_id=? AND token_hash IN (
+           SELECT token_hash FROM sessions WHERE user_id=?
+           ORDER BY COALESCE(last_seen_at, created_at) ASC, created_at ASC
+           LIMIT ?)`)
+        .bind(userId, userId, row.n - MAX_DEVICE_SESSIONS + 1).run();
+    }
   }
   const token = hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
   await env.DB.prepare(
