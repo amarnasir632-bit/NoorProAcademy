@@ -27,11 +27,11 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
       <li><a href="contact.html">اتصل بنا</a></li>
     </ul>
     <div class="nav-buttons">
-      <button id="theme-toggle" class="theme-btn" type="button" aria-label="تفعيل الوضع الليلي">🌙</button>
+      <button id="theme-toggle" class="theme-btn" type="button" data-icon="svg" aria-label="تفعيل الوضع الليلي" aria-pressed="false"><svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button>
       <a id="adminLink" class="login-nav-btn" href="admin.html" style="display:none">الإدارة</a>
       <button id="logoutBtn" class="login-nav-btn logout-btn" type="button">تسجيل الخروج</button>
     </div>
-    <button class="menu-btn" type="button" aria-label="فتح القائمة" aria-expanded="false" aria-controls="nav-links">☰</button>
+    <button class="menu-btn" type="button" aria-label="فتح القائمة" aria-expanded="false" aria-controls="nav-links"><svg class="icon-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><svg class="icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
   </nav>
 </header>
 
@@ -56,7 +56,7 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
 
     <!-- مكان خاص بكل مسار: دروسه ومشغّله داخله فقط -->
     <div id="trackView" class="track-view" hidden>
-      <button type="button" id="backToTracks" class="secondary-btn track-back">→ كل المسارات</button>
+      <button type="button" id="backToTracks" class="secondary-btn track-back"><svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg> كل المسارات</button>
       <div class="track-view-head">
         <div class="card-badge" id="trackBadge"></div>
         <div>

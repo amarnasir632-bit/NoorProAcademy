@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS videos (
   youtube_id TEXT,
   description TEXT,
   is_free INTEGER NOT NULL DEFAULT 0,
+  hidden INTEGER NOT NULL DEFAULT 0,
+  cover_key TEXT,
   uploaded_by TEXT NOT NULL REFERENCES users(id),
   created_at INTEGER NOT NULL
 );
@@ -68,3 +70,8 @@ CREATE TABLE IF NOT EXISTS access_audit (
   action TEXT NOT NULL, actor_id TEXT, created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_access_audit_user ON access_audit(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS staff_invites (
+  token_hash TEXT PRIMARY KEY, role TEXT NOT NULL, created_by TEXT,
+  expires_at INTEGER NOT NULL, used_at INTEGER, created_at INTEGER NOT NULL
+);

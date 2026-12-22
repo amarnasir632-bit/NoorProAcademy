@@ -49,6 +49,7 @@ function makeEnv() {
       return { body: slice };
     },
     async delete(key) { store.delete(key); },
+    async put(key, buf) { store.set(key, Buffer.from(buf)); },
   };
   return { DB, VIDEOS, ADMIN_EMAILS: "info@alwarithtech.com",
     ADMIN_SIGNUP_CODE: "test-admin-secret-code-123", _store: store, _db: db };
@@ -627,4 +628,67 @@ test("guest catalog: browse without login, free lessons play, locked require log
   assert.equal((await r.json()).isFree, true);
   r = await worker.fetch(req("/api/videos/vid-locked/free-stream"), env);
   assert.equal(await r.text(), "lock");
+});
+
+test("staff accounts, roles, invites, lesson edit/hide/cover", async () => {
+  const env = makeEnv();
+  let r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "عمار", lastName: "ناصر", email: "info@alwarithtech.com",
+      password: "NoorAdmin9", terms: true, adminCode: "test-admin-secret-code-123" }), env);
+  assert.equal(r.status, 201);
+  const admin = (await r.json()).token;
+  const auth = { Authorization: "Bearer " + admin };
+  // قائمة الحسابات (كانت 404: تعذر تحميل الحسابات)
+  r = await worker.fetch(req("/api/admin/staff", { headers: auth }), env);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).staff.length, 1);
+  // إنشاء أستاذ يدويًا + دخوله + رفضه لقائمة الحسابات
+  r = await worker.fetch(post("/api/admin/staff",
+    { firstName: "أستاذ", lastName: "نور", email: "t@b.com", password: "TeachNoor9", role: "teacher" }, admin), env);
+  assert.equal(r.status, 201);
+  r = await worker.fetch(post("/api/auth/login", { email: "t@b.com", password: "TeachNoor9" }), env);
+  const teacher = (await r.json()).token;
+  r = await worker.fetch(req("/api/admin/staff", { headers: { Authorization: "Bearer " + teacher } }), env);
+  assert.equal(r.status, 403);
+  // دعوة مسجل لمرة واحدة
+  r = await worker.fetch(post("/api/admin/staff/invite", { role: "registrar" }, admin), env);
+  assert.equal(r.status, 201);
+  const inv = (await r.json()).token;
+  r = await worker.fetch(post("/api/auth/invite/accept",
+    { token: inv, name: "مسجل نور", username: "reg@b.com", password: "RegNoor99" }), env);
+  assert.equal(r.status, 201);
+  r = await worker.fetch(post("/api/auth/invite/accept",
+    { token: inv, name: "ثاني", username: "reg2@b.com", password: "RegNoor99" }), env);
+  assert.equal(r.status, 400);
+  // تغيير دور + حماية آخر مدير
+  r = await worker.fetch(req("/api/admin/staff", { headers: auth }), env);
+  const staff = (await r.json()).staff;
+  const tRow = staff.find((u) => u.email === "t@b.com");
+  const aRow = staff.find((u) => u.email === "info@alwarithtech.com");
+  r = await worker.fetch(post(`/api/admin/staff/${tRow.id}/role`, { role: "registrar" }, admin), env);
+  assert.equal(r.status, 200);
+  r = await worker.fetch(post(`/api/admin/staff/${aRow.id}/role`, { role: "teacher" }, admin), env);
+  assert.equal(r.status, 400);
+  // درس يوتيوب: تعديل وإخفاء وغلاف
+  r = await worker.fetch(post("/api/admin/videos/youtube",
+    { title: "درس", trackId: "english", youtube: "https://youtu.be/dQw4w9WgXcQ" }, admin), env);
+  const vid = (await r.json()).videoId;
+  r = await worker.fetch(req(`/api/admin/videos/${vid}`, { method: "PATCH", headers: auth,
+    body: JSON.stringify({ title: "درس معدل", description: "وصف", trackId: "arabic" }) }), env);
+  assert.equal(r.status, 200);
+  r = await worker.fetch(req(`/api/admin/videos/${vid}/cover`, { method: "PUT",
+    headers: { ...auth, "Content-Type": "image/png" }, body: new Uint8Array([137, 80, 78, 71]) }), env);
+  assert.equal(r.status, 200);
+  r = await worker.fetch(req(`/api/videos/${vid}/cover`), env);
+  assert.equal(r.status, 200);
+  r = await worker.fetch(post(`/api/admin/videos/${vid}/visibility`, { hidden: true }, admin), env);
+  assert.equal(r.status, 200);
+  r = await worker.fetch(req("/api/public/catalog"), env);
+  const cat = await r.json();
+  assert.equal(cat.tracks.flatMap((t) => t.lessons).length, 0);
+  r = await worker.fetch(req("/api/admin/videos", { headers: auth }), env);
+  const vids = (await r.json()).videos;
+  assert.equal(vids[0].hidden, true);
+  assert.equal(vids[0].hasCover, true);
+  assert.equal(vids[0].title, "درس معدل");
 });

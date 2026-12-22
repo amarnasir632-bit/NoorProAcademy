@@ -1247,6 +1247,10 @@ body .role-picker button.active{background:rgba(217,240,233,.9);color:var(--deep
 .theme-btn{border-radius:50%;width:46px;height:46px;padding:0;display:grid;place-items:center;
   background:rgba(255,255,255,.75);color:var(--deep);
   box-shadow:0 6px 18px rgba(7,60,54,.18),inset 0 1px 0 rgba(255,255,255,.8)}
+.theme-btn svg{width:22px;height:22px}
+.theme-btn .icon-sun{display:none}
+html.dark .theme-btn .icon-moon{display:none}
+html.dark .theme-btn .icon-sun{display:block}
 .primary-btn:active,.secondary-btn:active,.login-nav-btn:active,.auth-btn:active,
 .google-btn:active,.step-back:active,body .admin-tabs button:active,
 body .choice-row button:active,body .role-picker button:active,
@@ -1346,3 +1350,16 @@ body input[type=search]{border-radius:999px!important;min-height:60px!important;
 html.dark .guest-count{background:rgba(33,68,62,.9);color:#8ce0d1}
 html.dark .lock-badge{background:rgba(127,227,207,.14);color:#8ce0d1}
 html.dark .guest-desc{color:#b2c4c0}
+
+/* Lucide unified icons */
+.menu-btn svg{width:22px;height:22px}.menu-btn .icon-close{display:none}.menu-btn.is-open .icon-menu{display:none}.menu-btn.is-open .icon-close{display:block}.inline-icon{width:18px;height:18px;vertical-align:-3px}.contact-arrow svg{width:22px;height:22px}.lesson-play svg{width:18px;height:18px}
+
+/* فيض الشريط العلوي في الهاتف (ظهر في فيديو عمار): شعار+ثيم+إدارة+خروج+قائمة */
+@media(max-width:560px){
+  .navbar{gap:6px}
+  .nav-buttons{gap:6px;flex-shrink:0}
+  .page-dashboard .logo-text{display:none}
+  .login-nav-btn{padding:8px 9px;font-size:12px}
+  .theme-btn{width:40px;height:40px;flex-shrink:0}
+  .menu-btn{flex-shrink:0;padding:6px}
+}

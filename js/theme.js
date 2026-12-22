@@ -9,7 +9,6 @@
 
   const render = () => {
     const dark = root.classList.contains("dark");
-    if (toggle.dataset.icon !== "svg") toggle.textContent = dark ? "☀️" : "🌙";
     toggle.setAttribute("aria-label", dark ? "تفعيل الوضع النهاري" : "تفعيل الوضع الليلي");
     toggle.setAttribute("aria-pressed", String(dark));
   };

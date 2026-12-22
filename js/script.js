@@ -410,7 +410,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
   if (menuButton && navLinks) {
     const setOpen = (open) => {
       navLinks.classList.toggle("open", open);
-      menuButton.textContent = open ? "✕" : "☰";
+      menuButton.classList.toggle("is-open", open);
       menuButton.setAttribute("aria-expanded", String(open));
       menuButton.setAttribute("aria-label", open ? "إغلاق القائمة" : "فتح القائمة");
     };
@@ -569,11 +569,11 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
               : "لديك أهلية وصول. سجّل في المسار لمشاهدة دروسه."}</p>
           ${!hasAccess
             ? (freeCount
-                ? `<button type="button" class="card-link open-track-btn" data-track="${esc(t.id)}">شاهد الدروس المجانية ←</button>`
+                ? `<button type="button" class="card-link open-track-btn" data-track="${esc(t.id)}">شاهد الدروس المجانية <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>`
                 : `<span class="card-link" aria-disabled="true">مقفول حتى منح الوصول</span>`)
             : enrolled
-              ? `<button type="button" class="card-link open-track-btn" data-track="${esc(t.id)}">ادخل المسار ←</button>`
-              : `<button type="button" class="card-link enroll-btn" data-track="${esc(t.id)}">سجّل في المسار ←</button>`}
+              ? `<button type="button" class="card-link open-track-btn" data-track="${esc(t.id)}">ادخل المسار <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>`
+              : `<button type="button" class="card-link enroll-btn" data-track="${esc(t.id)}">سجّل في المسار <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>`}
         </div>`;
       }).join("");
 
@@ -607,7 +607,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
                ${v.cover_key ? `<img src="${API_BASE}/api/videos/${esc(v.id)}/cover" alt="" style="width:64px;height:40px;object-fit:cover;border-radius:8px">` : `<span class="lesson-num">${i + 1}</span>`}
                <span class="lesson-name">${esc(v.title)}</span>
                ${v.is_free ? '<span class="badge free-badge">مجاني</span>' : ""}
-               <span class="lesson-play" aria-hidden="true">▶</span>
+               <span class="lesson-play" aria-hidden="true"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg></span>
              </button>`).join("")
         : `<p class="track-empty">دروس هذا المسار ستظهر هنا فور رفعها.</p>`;
 
@@ -736,7 +736,7 @@ window.__pwError = function () {
               data-free="${l.free ? "1" : ""}" data-track="${esc(t.id)}" data-title="${esc(l.title)}">
               <span class="lesson-num">${i + 1}</span>
               <span class="lesson-name">${esc(l.title)}${l.description ? `<small class="guest-desc">${esc(l.description)}</small>` : ""}</span>
-              ${l.free ? '<span class="badge free-badge">مجاني</span><span class="lesson-play" aria-hidden="true">▶</span>'
+              ${l.free ? '<span class="badge free-badge">مجاني</span><span class="lesson-play" aria-hidden="true"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg></span>'
                        : '<span class="badge lock-badge">مقفل</span><span class="lesson-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>'}
             </button>`).join("") : '<p class="track-empty">لا دروس منشورة في هذا المنهج بعد.</p>'}
           </div>
