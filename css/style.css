@@ -856,6 +856,8 @@ html{overscroll-behavior-y:auto}
 .page-login .login-control{position:relative;display:block}
 .page-login .login-control input{width:100%;padding-inline-end:46px}
 .page-login .password-wrapper input{padding-inline-end:82px}
+.page-login .input-group input[type=email],.page-login .input-group input[type=password]{
+  min-height:56px;padding-block:14px;padding-inline-start:22px;border-radius:999px}
 .page-login .login-ok{position:absolute;top:50%;inset-inline-end:12px;translate:0 -50%;
   display:grid;place-items:center;width:0;height:20px;border-radius:50%;
   background:var(--main);color:#fff;scale:0;pointer-events:none;
@@ -864,17 +866,21 @@ html{overscroll-behavior-y:auto}
 .page-login .login-ok svg{width:13px;height:13px}
 .page-login .input-group.is-valid .login-ok{width:20px;scale:1}
 .page-login .input-group.is-valid input{border-color:var(--main)}
-.page-login .login-dock{position:relative;height:90px;margin:32px 0 8px;
+.page-login .login-dock{position:relative;height:104px;margin:28px 0 8px;
   background:rgba(7,94,84,.08);border-radius:999px;
   box-shadow:inset 0 3px 14px rgba(7,60,54,.18)}
 .page-login .login-socket{position:absolute;left:50%;top:50%;
   width:var(--w,180px);height:50px;translate:-50% -50%;
   border:1.5px dashed var(--main);border-radius:999px;opacity:0;pointer-events:none}
-.page-login .login-tether{position:absolute;inset:0;width:100%;height:100%;
-  overflow:visible;pointer-events:none;opacity:0;
-  filter:drop-shadow(0 0 6px rgba(15,157,138,.8))}
-.page-login .login-tether line{stroke:var(--main);stroke-width:3}
-.page-login .login-tether circle{fill:#fff;stroke:var(--main);stroke-width:2}
+.page-login .logo{display:flex;justify-content:center;width:fit-content;
+  margin-inline:auto;text-align:center}
+.page-login .login-tether{position:absolute;inset:0;width:100%;height:100%;z-index:1;
+  overflow:hidden;pointer-events:none;opacity:1;
+  filter:drop-shadow(0 2px 2px rgba(74,48,16,.35))}
+.page-login .login-rope{fill:none;stroke:#6d4c1e;stroke-width:7;stroke-linecap:round}
+.page-login .login-rope-twist{fill:none;stroke:#e0b96f;stroke-width:3;stroke-linecap:round;
+  stroke-dasharray:4 6}
+.page-login .login-tether circle{r:7px;fill:#7a5620;stroke:#fff3d6;stroke-width:2}
 .page-login .login-dock .auth-btn{position:absolute;left:50%;top:50%;z-index:2;
   display:grid;place-items:center;width:auto;min-width:180px;height:50px;
   margin:0;padding:0 34px;border-radius:999px;transform:translate(-50%,-50%);
@@ -895,3 +901,185 @@ html{overscroll-behavior-y:auto}
   .page-login .login-ok{transition:none}
   .page-login .auth-btn.is-loading .login-spinner{animation:none;opacity:1}
 }
+
+/* ===== نور دخول: ضغط غائر + كيرف أكبر + وضع داكن (2026-12-22) ===== */
+.page-login .form-container{position:relative;border-radius:40px}
+.page-login .image-overlay{border-radius:40px}
+.page-login .logo-icon{border-radius:16px}
+.page-login .input-group input[type=email],.page-login .input-group input[type=password]{
+  min-height:60px;border-radius:999px;padding-inline-start:24px}
+.page-login .login-dock{height:112px;border-radius:999px}
+.page-login .login-socket{height:56px}
+.page-login .login-dock .auth-btn{height:56px;border-radius:999px;
+  box-shadow:0 10px 24px rgba(7,60,54,.28),inset 0 2px 0 rgba(255,255,255,.35),inset 0 -3px 0 rgba(0,0,0,.18)}
+.page-login .login-dock .auth-btn.is-pressed,
+.page-login .login-dock .auth-btn:active{
+  filter:brightness(.9);
+  box-shadow:inset 0 6px 14px rgba(0,0,0,.38),inset 0 -1px 0 rgba(255,255,255,.18),0 2px 6px rgba(7,60,54,.25)}
+@media(prefers-reduced-motion:reduce){
+  .page-login .login-dock .auth-btn:active{transform:translate(-50%,-50%) scale(.93)}
+}
+.page-login .google-btn{border-radius:999px;min-height:54px}
+.page-login .google-btn:active{transform:scale(.97);box-shadow:inset 0 4px 10px rgba(0,0,0,.22)}
+.page-login .form-status{border-radius:999px}
+.page-login .login-theme-btn{position:absolute;top:16px;inset-inline-end:16px;z-index:3;
+  display:grid;place-items:center;width:46px;height:46px;padding:0;border-radius:50%;
+  background:rgba(255,255,255,.75);color:var(--deep);
+  box-shadow:0 6px 18px rgba(7,60,54,.18),inset 0 1px 0 rgba(255,255,255,.8);
+  transition:transform .18s ease,box-shadow .18s ease,background-color .25s ease,color .25s ease}
+.page-login .login-theme-btn svg{width:22px;height:22px}
+.page-login .login-theme-btn .icon-sun{display:none}
+.page-login .login-theme-btn:active{transform:scale(.9);box-shadow:inset 0 4px 10px rgba(0,0,0,.25)}
+.page-login .toggle-password:active{transform:translateY(-50%) scale(.88)}
+/* الوضع الداكن لصفحة الدخول */
+html.dark body.page-login{background:linear-gradient(135deg,#071a18 0%,#0a2421 42%,#063f39 78%,#04211e 100%);color:#e8f3f1}
+html.dark .page-login .auth-wrapper{background:radial-gradient(circle at 18% 18%,rgba(127,227,207,.14),transparent 34%),radial-gradient(circle at 84% 82%,rgba(15,157,138,.2),transparent 38%),linear-gradient(135deg,rgba(10,36,33,.72),rgba(7,26,24,.6) 42%,rgba(4,33,30,.5))}
+html.dark .page-login .form-container{background:rgba(13,38,35,.78);border-color:rgba(127,227,207,.22);
+  box-shadow:0 24px 60px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.12)}
+html.dark .page-login .form-container h1{color:#e8f3f1}
+html.dark .page-login .subtitle,html.dark .page-login .switch-text{color:#b2c4c0}
+html.dark .page-login .input-group label{color:#d7e8e4}
+html.dark .page-login .input-group input[type=email],html.dark .page-login .input-group input[type=password]{background:rgba(7,26,24,.85);border-color:rgba(127,227,207,.28);color:#e8f3f1;box-shadow:inset 0 2px 8px rgba(0,0,0,.45)}
+html.dark .page-login .input-group input::placeholder{color:#8aa39e}
+html.dark .page-login .input-group input:focus{border-color:#2dd4bf;box-shadow:0 0 0 4px rgba(45,212,191,.18)}
+html.dark .page-login .forgot,html.dark .page-login .switch-text a{color:#7fe3cf}
+html.dark .page-login .toggle-password{color:#b2c4c0}
+html.dark .page-login .login-dock{background:rgba(127,227,207,.07);box-shadow:inset 0 3px 16px rgba(0,0,0,.55)}
+html.dark .page-login .login-rope{stroke:#a97c3f}
+html.dark .page-login .login-rope-twist{stroke:#f0cd8a}
+html.dark .page-login .login-theme-btn{background:rgba(23,56,52,.9);color:#f0cd8a;box-shadow:0 6px 18px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.14)}
+html.dark .page-login .login-theme-btn .icon-moon{display:none}
+html.dark .page-login .login-theme-btn .icon-sun{display:block}
+html.dark .page-login .google-btn{background:rgba(13,38,35,.9);border-color:rgba(127,227,207,.25);color:#e8f3f1}
+html.dark .page-login .image-overlay{background:rgba(4,33,30,.55);border-color:rgba(127,227,207,.2)}
+html.dark .page-login .logo-text{color:#7fe3cf}
+html.dark .page-login .divider{color:#b2c4c0}
+@media(max-width:900px){.page-login .form-container{border-radius:36px}}
+@media(max-width:420px){.page-login .form-container{border-radius:32px}}
+
+/* ===== نور دخول: عنوان في النص + كيرف حقول أكبر (2026-12-22) ===== */
+.page-login .form-container h1,.page-login .subtitle{text-align:center}
+.page-login .input-group input[type=email],.page-login .input-group input[type=password]{
+  min-height:72px;border-radius:999px;padding-block:18px;padding-inline-start:30px}
+.page-login .login-control input{padding-inline-end:56px}
+.page-login .password-wrapper input{padding-inline-end:92px}
+.page-login .login-ok{inset-inline-end:18px}
+.page-login .password-wrapper .login-ok{inset-inline-end:54px}
+.page-login .toggle-password{inset-inline-end:14px}
+
+/* موشن دائرة الوضع الداكن: الجديد يتوسع فوق القديم بلا تلاشٍ افتراضي */
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-old(root){z-index:1}
+::view-transition-new(root){z-index:2}
+
+/* ===== الوضع الداكن في كل الموقع + دائرة تنكمش للزر (2026-12-22) =====
+   للداكن: الجديد يتوسع من الزر. للفاتح: القديم الداكن فوق الجديد
+   وينكمش راجعًا لمحل الزر (theme-returning-light يبدّل الطبقتين). */
+html{color-scheme:light}
+html.dark{color-scheme:dark}
+html.theme-returning-light::view-transition-old(root){z-index:2}
+html.theme-returning-light::view-transition-new(root){z-index:1}
+
+/* زر عائم للصفحات بلا تنقل (تسجيل/دعوة/إدارة/404) */
+.auth-theme-btn{position:fixed;top:16px;inset-inline-end:16px;z-index:60;
+  display:grid;place-items:center;width:46px;height:46px;padding:0;border-radius:50%;
+  background:rgba(255,255,255,.85);color:var(--deep);
+  box-shadow:0 6px 18px rgba(7,60,54,.2),inset 0 1px 0 rgba(255,255,255,.85);
+  transition:transform .18s ease,box-shadow .18s ease,background-color .25s ease,color .25s ease}
+.auth-theme-btn svg{width:22px;height:22px}
+.auth-theme-btn .icon-sun{display:none}
+.auth-theme-btn:active{transform:scale(.9);box-shadow:inset 0 4px 10px rgba(0,0,0,.25)}
+html.dark .auth-theme-btn{background:rgba(23,56,52,.92);color:#f0cd8a;
+  box-shadow:0 6px 18px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.14)}
+html.dark .auth-theme-btn .icon-moon{display:none}
+html.dark .auth-theme-btn .icon-sun{display:block}
+
+/* أساس داكن عام: متغيرات واحدة تقود كل الصفحات */
+html.dark body{--paper:#101B1B;--ink:#E8F3F1;--ink-2:#C9DDD9;--muted:#B2C4C0;
+  --faint:#8AA39E;--tint:#172827;--tint-2:#21443E;
+  --hairline:rgba(232,243,241,.08);--border:var(--hairline);
+  --input-border:#5F7A74;background:#101B1B;color:#E8F3F1}
+html.dark header{background:#172827}
+html.dark .menu-btn{color:#E8F3F1}
+html.dark .logo-text{color:#7FE3CF}
+html.dark .hero-image img,html.dark .contact-logo{background:#fff}
+html.dark .live{background:linear-gradient(120deg,#183C37,#142321);color:#E8F3F1}
+html.dark .live p{color:#B2C4C0}
+html.dark .live .primary-btn{background:var(--main);color:#fff}
+html.dark .card h3,html.dark .card h2{color:#E8F3F1}
+html.dark .track-details .card h3,html.dark .curriculum strong{color:#E8F3F1}
+html.dark .dashboard-hero p{color:#B2C4C0}
+html.dark .lesson-num{background:#21443E;color:#8CE0D1}
+html.dark .lesson-play{color:#8CE0D1}
+
+/* صفحات الحساب العامة (دعوة/إدارة) والتسجيل: أسطح وحقول داكنة */
+html.dark .page-auth .auth-form-side{background:#101B1B}
+html.dark .page-auth .form-container h1,html.dark .page-auth .form-container h2,
+html.dark .page-auth .form-container h3{color:#E8F3F1}
+html.dark .page-auth .subtitle,html.dark .page-auth .switch-text,
+html.dark .page-auth .terms{color:#B2C4C0}
+html.dark .page-auth .input-group label{color:#D7E8E4}
+html.dark .input-group input[type=text],html.dark .input-group input[type=email],
+html.dark .input-group input[type=password],html.dark .input-group input[type=url],
+html.dark .input-group select,html.dark .input-group input[type=file],
+html.dark input[type=search],html.dark body .big-url{
+  background:#0D2421;border-color:#3D5A54;color:#E8F3F1;
+  box-shadow:inset 0 2px 8px rgba(0,0,0,.4)}
+html.dark .input-group input::placeholder,html.dark input[type=search]::placeholder{color:#8AA39E}
+html.dark .input-group input:focus,html.dark .input-group select:focus,
+html.dark input[type=search]:focus,html.dark body .big-url:focus{
+  border-color:#2DD4BF;box-shadow:0 0 0 4px rgba(45,212,191,.18)}
+html.dark .input-group input[type=file]::file-selector-button{background:#21443E;color:#8CE0D1}
+html.dark .toggle-password{color:#B2C4C0}
+html.dark .divider{color:#B2C4C0}
+html.dark .divider::before,html.dark .divider::after{background:rgba(232,243,241,.12)}
+html.dark .google-btn{background:#0D2421;color:#E8F3F1}
+html.dark .google-btn:hover{background:#14312D}
+html.dark .form-status.info{background:#12303F;color:#A5D8F5}
+html.dark .form-status.error{background:#3A1D1D;color:#F5B5B5}
+html.dark .form-status.success{background:#12352B;color:#8CE0C0}
+html.dark .link-btn{color:#7FE3CF}
+
+/* كلمة المرور المميزة داكنًا */
+html.dark .pw-float>label{color:#B2C4C0}
+html.dark .pw-float input:focus+label,
+html.dark .pw-float input:not(:placeholder-shown)+label{
+  color:#8CE0D1;background:#14312D;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+html.dark .pw-meter-track{background:rgba(127,227,207,.16)}
+html.dark .pw-meter-text{color:#B2C4C0}
+html.dark .pw-reqs{background:rgba(23,56,52,.72);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 8px 24px rgba(0,0,0,.35)}
+html.dark .pw-reqs li{color:#B2C4C0}
+html.dark .pw-reqs li.met{color:#E8F3F1}
+html.dark .pw-check{background:rgba(127,227,207,.14)}
+html.dark .pw-dialog{background:rgba(13,38,35,.94);color:#E8F3F1;
+  box-shadow:0 24px 60px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.1)}
+html.dark .pw-dialog::backdrop{background:rgba(2,12,11,.62)}
+
+/* التسجيل: خطوات ومربعات مسار داكنة */
+html.dark .signup-steps li{color:#B2C4C0;border-bottom-color:rgba(232,243,241,.14)}
+html.dark .signup-steps li span{background:rgba(127,227,207,.14);color:#E8F3F1}
+html.dark .signup-steps li.is-active{color:#8CE0D1;border-bottom-color:#8CE0D1}
+html.dark .signup-steps li.is-active span{background:var(--main);color:#fff}
+html.dark .track-box{background:rgba(127,227,207,.07);color:#E8F3F1}
+html.dark .track-box span:last-child{color:#B2C4C0}
+html.dark .track-box:has(input:checked){background:rgba(127,227,207,.16);outline-color:#8CE0D1}
+html.dark .step-back{background:#21443E;color:#8CE0D1}
+html.dark .page-signup .terms,html.dark .page-signup .password-strength{color:#B2C4C0}
+
+/* الإدارة داكنًا (تتجاوز ستايلات admin.html الداخلية) */
+html.dark .tab-help{color:#B2C4C0}
+html.dark body .admin-tabs button,html.dark body .choice-row button,
+html.dark body .role-picker button{background:#172827;color:#E8F3F1}
+html.dark body .admin-tabs button:hover,html.dark body .choice-row button:hover,
+html.dark body .role-picker button:hover{background:#21443E}
+html.dark body .admin-tabs button.active,html.dark body .choice-row button.active{
+  background:var(--main);color:#fff}
+html.dark body .role-picker button small{color:#B2C4C0}
+html.dark body .role-picker button.active{background:#21443E;color:#8CE0D1;
+  box-shadow:inset 0 0 0 2px #8CE0D1}
+html.dark body .role-picker button.active small{color:#8CE0D1}
+html.dark body .overview-card{background:#172827;color:#E8F3F1}
+html.dark .student-row{background:#172827;color:#E8F3F1}
+html.dark .student-info span,html.dark .student-info small{color:#B2C4C0}
+html.dark .yt-state{color:#E8F3F1}

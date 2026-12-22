@@ -144,7 +144,8 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
   // لوحة المفاتيح لا تتأثر، واللمس يهرب بطلب عمار السابق.
   (() => {
     const btn = $("loginBtn"), dock = $("loginDock"), socket = $("loginSocket");
-    const tether = $("loginTether"), line = $("loginTetherLine"), anchor = $("loginTetherAnchor");
+    const tether = $("loginTether"), rope = $("loginTetherRope"), twist = $("loginTetherTwist");
+    const anchor = $("loginTetherAnchor"), knot = $("loginTetherKnot");
     const email = $("email"), password = $("password");
     const emailGroup = $("emailGroup"), passwordGroup = $("passwordGroup");
     if (!btn || !dock || !email || !password) return;
@@ -161,13 +162,39 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
     };
     [email, password].forEach((input) => input.addEventListener("input", check));
     check();
-    if (reduced) return;
     const pos = { x: 0, y: 0 }, vel = { x: 0, y: 0 }, target = { x: 0, y: 0 };
+    // الحبل ينحني تحت الزر حتى وهو في مكانه، فما يختفي خلف جسم الزر
+    // خصوصًا في الهاتف حيث مسافة الهروب أقصر من نصف عرض الزر.
+    const drawTether = () => {
+      if (!tether || !rope || !twist || !anchor || !knot) return;
+      const d = dock.getBoundingClientRect();
+      const dist = Math.hypot(pos.x, pos.y);
+      const show = clamp((dist - 4) / 30, 0, 1);
+      const cx = d.width / 2, cy = d.height / 2;
+      const bx = cx + pos.x, by = cy + pos.y;
+      const sag = clamp(68 + dist * 0.14, 68, 84);
+      const mx = (cx + bx) / 2, my = (cy + by) / 2 + sag;
+      const dPath = `M ${cx} ${cy} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${bx.toFixed(1)} ${by.toFixed(1)}`;
+      rope.setAttribute("d", dPath);
+      twist.setAttribute("d", dPath);
+      anchor.setAttribute("cx", cx); anchor.setAttribute("cy", cy);
+      knot.setAttribute("cx", bx); knot.setAttribute("cy", by);
+      tether.style.opacity = "1";
+      if (socket) {
+        socket.style.opacity = Math.max(0.22, show * 0.9);
+        socket.style.setProperty("--w", btn.offsetWidth + "px");
+      }
+    };
+    drawTether();
+    addEventListener("resize", drawTether, { passive: true });
+    if (reduced) return;
     let tilt = 0, pointer = null, lastEscape = 0, lastTime = performance.now(), hinted = false;
+    let pressed = false, pressScale = 1;
     const limits = () => {
       const d = dock.getBoundingClientRect();
-      return { d, maxX: Math.max(0, (d.width - btn.offsetWidth) / 2 - 8),
-               maxY: Math.max(0, (d.height - btn.offsetHeight) / 2 - 6) };
+      // هامش أمان يشمل ميلان الزر، فما بيمرق برا الرصيف أبدًا
+      return { d, maxX: Math.max(0, (d.width - btn.offsetWidth) / 2 - 12),
+               maxY: Math.max(0, (d.height - btn.offsetHeight) / 2 - 10) };
     };
     const escape = () => {
       const { maxX } = limits();
@@ -180,9 +207,16 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
         pointer = { x: e.clientX, y: e.clientY };
     }, { passive: true });
     document.documentElement.addEventListener("pointerleave", () => { pointer = null; });
+    const setPressed = (on) => { pressed = on; btn.classList.toggle("is-pressed", on); };
     btn.addEventListener("pointerdown", (e) => {
+      if (!btn.disabled) setPressed(true);
       if (validCount() < 2 && !btn.disabled) { e.preventDefault(); escape(); }
     });
+    ["pointerup", "pointercancel", "pointerleave", "blur"].forEach((ev) =>
+      btn.addEventListener(ev, () => setPressed(false)));
+    addEventListener("pointerup", () => setPressed(false), { passive: true });
+    btn.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !btn.disabled) setPressed(true); });
+    btn.addEventListener("keyup", () => setPressed(false));
     btn.addEventListener("click", (e) => {
       if (e.detail > 0 && validCount() < 2) e.preventDefault();
     });
@@ -227,16 +261,11 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
       pos.y = clamp(pos.y + vel.y * f, -maxY, maxY);
       const lean = clamp(vel.x * 1.6, -10, 10);
       tilt = clamp(tilt + (lean - tilt) * (1 - Math.pow(0.85, f)), -10, 10);
+      // ضغط غائر: ينكمش الزر طيلة الضغط ويرجع عند فك اليد
+      pressScale += ((pressed ? 0.93 : 1) - pressScale) * (1 - Math.pow(pressed ? 0.45 : 0.7, f));
       btn.style.transform =
-        `translate(-50%, -50%) translate(${pos.x.toFixed(2)}px, ${pos.y.toFixed(2)}px) rotate(${tilt.toFixed(2)}deg)`;
-      const show = clamp((Math.hypot(pos.x, pos.y) - 6) / 40, 0, 1);
-      const cx = d.width / 2, cy = d.height / 2;
-      line.setAttribute("x1", cx); line.setAttribute("y1", cy);
-      line.setAttribute("x2", cx + pos.x); line.setAttribute("y2", cy + pos.y);
-      anchor.setAttribute("cx", cx); anchor.setAttribute("cy", cy);
-      tether.style.opacity = show;
-      socket.style.opacity = show * 0.9;
-      socket.style.setProperty("--w", btn.offsetWidth + "px");
+        `translate(-50%, -50%) translate(${pos.x.toFixed(2)}px, ${pos.y.toFixed(2)}px) rotate(${tilt.toFixed(2)}deg) scale(${pressScale.toFixed(3)})`;
+      drawTether();
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
@@ -372,10 +401,8 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
   });
 })();
 
-/* ===== الصفحة الرئيسية: القائمة والوضع الليلي ===== */
+/* ===== القائمة (الصفحات ذات التنقل) ===== */
 (() => {
-  if (!document.body.classList.contains("page-home")) return;
-
   // القائمة على الجوال (تُدار بصنف CSS فقط)
   const menuButton = document.querySelector(".menu-btn");
   const navLinks = $("nav-links");
@@ -397,24 +424,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
     navLinks.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => setOpen(false)));
   }
 
-  // الوضع الليلي (يُطبَّق على <html> وتُهيّئه سطور في <head> لتجنب الوميض)
-  const root = document.documentElement;
-  const toggle = $("theme-toggle");
-  const render = () => {
-    const dark = root.classList.contains("dark");
-    if (!toggle) return;
-    toggle.textContent = dark ? "☀️" : "🌙";
-    toggle.setAttribute("aria-label", dark ? "تفعيل الوضع النهاري" : "تفعيل الوضع الليلي");
-    toggle.setAttribute("aria-pressed", String(dark));
-  };
-  render();
-  if (toggle) {
-    toggle.addEventListener("click", () => {
-      const dark = root.classList.toggle("dark");
-      try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch (e) { /* التخزين محظور: يبقى التبديل يعمل */ }
-      render();
-    });
-  }
+  // الوضع الداكن وزرّه وموشن الدائرة في js/theme.js (يُحمَّل في كل الصفحات)
 })();
 
 /* ===== فيديوهات البطاقات التعريفية: تشغيل بيد الزائر بأدوات التحكم ===== */
