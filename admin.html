@@ -318,6 +318,7 @@ async function loadPendingStudents() {
           ${(st.grantedTracks || []).length
             ? '<button type="button" class="secondary-btn access-btn" data-track="all" data-action="revoke">سحب كل المناهج</button>' : ""}
           <button type="button" class="secondary-btn reset-pw-btn">إعادة تعيين كلمة المرور</button>
+          <button type="button" class="secondary-btn reset-sessions-btn">إنهاء جلسات الأجهزة</button>
         </div>
       </div>`).join("");
       const searchBox = $("studentSearch");
@@ -335,6 +336,19 @@ async function loadPendingStudents() {
         if (resetBtn) resetBtn.addEventListener("click", () => {
           const nameEl = row.querySelector(".student-info strong");
           openResetPw(row.dataset.id, nameEl ? nameEl.textContent : "");
+        });
+        const resetSessionsBtn = row.querySelector(".reset-sessions-btn");
+        if (resetSessionsBtn) resetSessionsBtn.addEventListener("click", async () => {
+          row.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+          try {
+            const res = await api(`/api/admin/students/${row.dataset.id}/reset-sessions`,
+              { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+            studentsStatus("success", res.message || "أُنهيت جلسات الطالب.");
+          } catch (err) {
+            studentsStatus("error", err.message);
+          } finally {
+            row.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+          }
         });
         row.querySelectorAll(".access-btn").forEach((btn) =>
           btn.addEventListener("click", async () => {

@@ -709,3 +709,34 @@ test("device limit: admin account also capped at three devices, fourth rejected"
   assert.match((await r.json()).error, /ثلاثة أجهزة/);
   r = await login("admin-dev-1"); assert.equal(r.status, 200); // جهاز معروف لا يُقفل
 });
+
+test("device limit counts real devices: legacy/duplicate/idle sessions do not block, admin can reset sessions", async () => {
+  const env = makeEnv();
+  let r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "طالب", lastName: "تجريبي", email: "trial@b.com", password: "NoorLearn9",
+      terms: true, trackId: "english", deviceId: "phone-1" }), env);
+  assert.equal(r.status, 201);
+  const sid = env._db.prepare("SELECT id FROM users WHERE email='trial@b.com'").get().id;
+  const nowS = Math.floor(Date.now() / 1000);
+  const ins = env._db.prepare(
+    "INSERT INTO sessions(token_hash,user_id,expires_at,created_at,device_key,last_seen_at) VALUES(?,?,?,?,?,?)");
+  // جلسات قديمة بلا معرّف جهاز + مكررة لنفس الجهاز + خاملة: كانت تملأ الحد
+  ins.run("legacy1", sid, nowS + 86400, nowS, null, nowS);
+  ins.run("legacy2", sid, nowS + 86400, nowS, null, nowS);
+  ins.run("dup1", sid, nowS + 86400, nowS, "same-device", nowS);
+  ins.run("dup2", sid, nowS + 86400, nowS, "same-device", nowS);
+  ins.run("idle1", sid, nowS + 86400, nowS - 8 * 86400, "idle-device", nowS - 8 * 86400);
+  const login = (deviceId) => worker.fetch(post("/api/auth/login",
+    { email: "trial@b.com", password: "NoorLearn9", deviceId }), env);
+  r = await login("phone-2"); assert.equal(r.status, 200); // الجهاز الثاني الحقيقي يدخل
+  // الأجهزة الفعلية الآن: phone-1 وsame-device وphone-2 = ثلاثة
+  r = await login("phone-3"); assert.equal(r.status, 403); // الرابع الفعلي يُرفض
+  // الإدارة تنهي الجلسات فيدخل من جديد دون تغيير كلمة المرور
+  r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com", password: "adminpass1",
+      terms: true, adminCode: "test-admin-secret-code-123", deviceId: "admin-dev-1" }), env);
+  const admin = (await r.json()).token;
+  r = await worker.fetch(post(`/api/admin/students/${sid}/reset-sessions`, {}, admin), env);
+  assert.equal(r.status, 200);
+  r = await login("phone-3"); assert.equal(r.status, 200);
+});

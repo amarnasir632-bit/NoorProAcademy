@@ -145,10 +145,17 @@ async function currentUser(env, req) {
   if (!token) return null;
   const row = await env.DB.prepare(
     `SELECT u.id,u.first_name,u.last_name,u.email,u.role,u.status,u.chosen_track_id,
-            s.token_hash AS session_hash FROM sessions s
+            s.token_hash AS session_hash, s.last_seen_at AS session_last_seen
+     FROM sessions s
      JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`)
     .bind(await sha256(token), now()).first();
-  return row || null;
+  if (!row) return null;
+  // حدّث آخر نشاط على فترات متباعدة حتى لا تحجز جلسة خاملة مكان جهاز فعلي،
+  // دون كتابة في قاعدة البيانات مع كل طلب.
+  if (!row.session_last_seen || row.session_last_seen < now() - 600)
+    await env.DB.prepare("UPDATE sessions SET last_seen_at=? WHERE token_hash=?")
+      .bind(now(), row.session_hash).run();
+  return row;
 }
 const publicUser = (u) => ({
   id: u.id, name: `${u.first_name} ${u.last_name}`.trim(),
@@ -196,7 +203,26 @@ async function newSession(env, userId, req, deviceId, role) {
   if (key) await env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND device_key=?")
     .bind(userId, key).run();
   if (role === "student" || role === "admin") {
-    const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id=?")
+    // الحد على الأجهزة الفعلية لا على صفوف الجلسات: جلسات قديمة بلا معرّف
+    // جهاز، ومكررات لنفس الجهاز، وجلسات خاملة أسبوعًا كانت تحجز أماكن
+    // وترفض جهازًا ثانيًا حقيقيًا. نظّفها قبل العدّ.
+    await env.DB.prepare(
+      "DELETE FROM sessions WHERE user_id=? AND (device_key IS NULL OR device_key='')")
+      .bind(userId).run();
+    await env.DB.prepare(
+      `DELETE FROM sessions WHERE user_id=? AND token_hash NOT IN (
+         SELECT token_hash FROM (
+           SELECT token_hash, ROW_NUMBER() OVER (
+             PARTITION BY device_key
+             ORDER BY COALESCE(last_seen_at, created_at) DESC, created_at DESC
+           ) AS rn FROM sessions WHERE user_id=?
+         ) WHERE rn=1)`)
+      .bind(userId, userId).run();
+    await env.DB.prepare(
+      "DELETE FROM sessions WHERE user_id=? AND COALESCE(last_seen_at, created_at)<?")
+      .bind(userId, now() - 7 * 86400).run();
+    const row = await env.DB.prepare(
+      "SELECT COUNT(DISTINCT device_key) AS n FROM sessions WHERE user_id=?")
       .bind(userId).first();
     if (row && row.n >= MAX_DEVICE_SESSIONS) return null;
   }
@@ -914,6 +940,18 @@ async function resetStudentPassword(env, req, id) {
     message: "أُعيد تعيين كلمة مرور الطالب وأُلغيت جلساته الحالية. سلّمه الكلمة الجديدة بنفسك." });
 }
 
+// إنهاء جلسات طالب من الإدارة: يحرر أماكن الأجهزة فورًا إذا تراكمت جلسات
+// تجريبية ورفضت دخول جهاز حقيقي، دون تغيير كلمة المرور.
+async function resetStudentSessions(env, req, id) {
+  const { error } = await requireAdmin(env, req);
+  if (error) return error;
+  const target = await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='student'").bind(id).first();
+  if (!target) return fail(env, req, 404, "الطالب غير موجود.");
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(id).run();
+  return json(env, req, { ok: true,
+    message: "أُنهيت جلسات الطالب على كل الأجهزة. يقدر يسجّل دخوله من جديد الآن." });
+}
+
 async function setStudentStatus(env, req, id, status) {
   // توافق خلفي: الموافقة = منح كل المسارات، والرفض = سحب الكل + حالة مرفوض
   const res = await setAccess(env, new Request(req.url, {
@@ -1034,6 +1072,9 @@ export default {
       }
       const resetAction = path.match(/^\/api\/admin\/students\/([\w-]+)\/reset-password$/);
       if (resetAction && req.method === "POST") return resetStudentPassword(env, req, resetAction[1]);
+      const resetSessionsAction = path.match(/^\/api\/admin\/students\/([\w-]+)\/reset-sessions$/);
+      if (resetSessionsAction && req.method === "POST")
+        return resetStudentSessions(env, req, resetSessionsAction[1]);
       const studentAction = path.match(/^\/api\/admin\/students\/([\w-]+)\/(approve|reject)$/);
       if (studentAction && req.method === "POST")
         return setStudentStatus(env, req, studentAction[1], studentAction[2] === "approve" ? "approved" : "rejected");
