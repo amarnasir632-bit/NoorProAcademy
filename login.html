@@ -21,21 +21,25 @@
       <p class="subtitle">سجل دخولك لمتابعة رحلة التعلم</p>
 
       <form id="loginForm" novalidate>
-        <div class="input-group">
+        <div class="input-group" id="emailGroup">
           <label for="email">البريد الإلكتروني</label>
-          <input type="email" id="email" name="email" placeholder="example@email.com" autocomplete="email" required>
+          <span class="login-control"><input type="email" id="email" name="email" placeholder="example@email.com" autocomplete="email" required><span class="login-ok" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
         </div>
 
-        <div class="input-group">
+        <div class="input-group" id="passwordGroup">
           <label for="password">كلمة المرور</label>
           <div class="password-wrapper">
             <input type="password" id="password" name="password" placeholder="••••••••" autocomplete="current-password" required>
-            <button type="button" class="toggle-password" id="togglePassword" aria-label="إظهار كلمة المرور" aria-pressed="false"><svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path d="m3 3 18 18"/></svg></button>
+            <button type="button" class="toggle-password" id="togglePassword" aria-label="إظهار كلمة المرور" aria-pressed="false"><svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path d="m3 3 18 18"/></svg></button><span class="login-ok" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
           </div>
           <a href="https://wa.me/211913409769?text=%D8%A7%D9%84%D8%B3%D9%84%D8%A7%D9%85%20%D8%B9%D9%84%D9%8A%D9%83%D9%85%D8%8C%20%D9%86%D8%B3%D9%8A%D8%AA%20%D9%83%D9%84%D9%85%D8%A9%20%D8%A7%D9%84%D9%85%D8%B1%D9%88%D8%B1%20%D9%88%D8%A3%D8%B1%D9%8A%D8%AF%20%D8%A5%D8%B9%D8%A7%D8%AF%D8%A9%20%D8%AA%D8%B9%D9%8A%D9%8A%D9%86%D9%87%D8%A7" class="forgot" target="_blank" rel="noopener">نسيت كلمة المرور؟ راسل الإدارة واتساب لإعادة تعيينها</a>
         </div>
 
-        <button type="submit" class="auth-btn">تسجيل الدخول</button>
+        <div class="login-dock" id="loginDock">
+          <span class="login-socket" id="loginSocket" aria-hidden="true"></span>
+          <svg class="login-tether" id="loginTether" aria-hidden="true"><line id="loginTetherLine"/><circle id="loginTetherAnchor" r="4"/></svg>
+          <button type="submit" class="auth-btn" id="loginBtn"><span class="login-btn-label">تسجيل الدخول</span><span class="login-spinner" aria-hidden="true"></span></button>
+        </div>
         <div class="form-status" id="formStatus" role="status" aria-live="polite"></div>
 
         <div class="divider google-divider" hidden><span>أو</span></div>

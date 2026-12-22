@@ -138,96 +138,112 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
   if (new URLSearchParams(location.search).get("reason") === "admin")
     showStatus("info", "سجّل دخولك أولًا للوصول إلى إدارة الأكاديمية.");
   form.addEventListener("input", clearStatus);
-  // زر الدخول الهارب: يجري من المؤشر واللمس ما دامت البيانات ناقصة،
-  // ويقف مكانه أول ما تكتمل. لوحة المفاتيح وقارئ الشاشة لا يتأثران.
+  // زر الدخول المستحيل (زي الفيديو): رصيف بيضاوي، مكان أصلي متقطع وخط ربط،
+  // فيزياء زنبرك بسرعة وخماد، يبطأ كل ما اكتمل حقل، ويهدأ ويرجع مكانه
+  // ويتوهج أول ما البريد صحيح وكلمة المرور 8 أحرف فأكثر.
+  // لوحة المفاتيح لا تتأثر، واللمس يهرب بطلب عمار السابق.
   (() => {
-    const btn = form.querySelector(".auth-btn");
+    const btn = $("loginBtn"), dock = $("loginDock"), socket = $("loginSocket");
+    const tether = $("loginTether"), line = $("loginTetherLine"), anchor = $("loginTetherAnchor");
     const email = $("email"), password = $("password");
-    if (!btn || !email || !password) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const MAX_JUMPS = 8, NEAR = 70; // يهرب قبل وصول المؤشر/اللمس
-    let jumps = 0, hinted = false, tx = 0, ty = 0, raf = 0;
-    // حركة transform فقط على الـcompositor: لا top/left ولا إعادة تخطيط
-    btn.style.transition = "transform 200ms cubic-bezier(.34,1.4,.64,1)";
-    const valid = () => email.checkValidity() && password.value.length > 0;
-    const settle = () => {
-      tx = ty = 0; jumps = 0;
-      btn.style.transform = "";
-      btn.style.willChange = "";
+    const emailGroup = $("emailGroup"), passwordGroup = $("passwordGroup");
+    if (!btn || !dock || !email || !password) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+    const state = { email: false, password: false };
+    const validCount = () => (state.email ? 1 : 0) + (state.password ? 1 : 0);
+    const check = () => {
+      state.email = /^\S+@\S+\.\S{2,}$/.test(email.value.trim());
+      state.password = password.value.length >= 8;
+      emailGroup?.classList.toggle("is-valid", state.email);
+      passwordGroup?.classList.toggle("is-valid", state.password);
+      btn.classList.toggle("is-ready", validCount() === 2);
     };
-    const flee = (px, py) => {
-      if (valid() || btn.disabled) { settle(); return; }
-      if (jumps >= MAX_JUMPS) return;
-      const box = form.getBoundingClientRect();
-      const r = btn.getBoundingClientRect();
-      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      // الاتجاه بعيدًا عن المؤشر، مع انحراف عشوائي خفيف
-      let dx = cx - px, dy = cy - py;
-      const len = Math.hypot(dx, dy) || 1;
-      dx = dx / len + (Math.random() - .5) * .6;
-      dy = dy / len + (Math.random() - .5) * .6;
-      const step = 110;
-      // حدود داخل البطاقة: لا يخرج الزر عن النموذج
-      const maxX = Math.max(0, (box.width - btn.offsetWidth) / 2);
-      const maxY = 56;
-      const nx = Math.max(-maxX, Math.min(maxX, tx + dx * step));
-      const ny = Math.max(-maxY, Math.min(maxY, ty + dy * step));
-      if (Math.abs(nx - tx) < 24 && Math.abs(ny - ty) < 24) return; // محاصَر: لا قفزة صغيرة مرتعشة
-      tx = nx; ty = ny; jumps += 1;
-      btn.style.willChange = "transform";
-      btn.style.transform = `translate3d(${tx.toFixed(0)}px, ${ty.toFixed(0)}px, 0)`;
+    [email, password].forEach((input) => input.addEventListener("input", check));
+    check();
+    if (reduced) return;
+    const pos = { x: 0, y: 0 }, vel = { x: 0, y: 0 }, target = { x: 0, y: 0 };
+    let tilt = 0, pointer = null, lastEscape = 0, lastTime = performance.now(), hinted = false;
+    const limits = () => {
+      const d = dock.getBoundingClientRect();
+      return { d, maxX: Math.max(0, (d.width - btn.offsetWidth) / 2 - 8),
+               maxY: Math.max(0, (d.height - btn.offsetHeight) / 2 - 6) };
+    };
+    const escape = () => {
+      const { maxX } = limits();
+      target.x = pos.x > 0 ? -maxX : maxX;
+      lastEscape = performance.now();
       if (!hinted) { hinted = true; showStatus("info", "أدخل بريدك وكلمة المرور أولًا، وبعدها الزر بيقف ليك."); }
     };
-    // اقتراب المؤشر: فحص مخفف بـrequestAnimationFrame
-    form.addEventListener("pointermove", (event) => {
-      if (event.pointerType === "touch" || raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        if (valid() || btn.disabled) return;
-        const r = btn.getBoundingClientRect();
-        const nearX = event.clientX > r.left - NEAR && event.clientX < r.right + NEAR;
-        const nearY = event.clientY > r.top - NEAR && event.clientY < r.bottom + NEAR;
-        if (nearX && nearY) flee(event.clientX, event.clientY);
-      });
+    addEventListener("pointermove", (e) => {
+      if (e.pointerType === "mouse" || e.pointerType === "pen")
+        pointer = { x: e.clientX, y: e.clientY };
+    }, { passive: true });
+    document.documentElement.addEventListener("pointerleave", () => { pointer = null; });
+    btn.addEventListener("pointerdown", (e) => {
+      if (validCount() < 2 && !btn.disabled) { e.preventDefault(); escape(); }
     });
-    btn.addEventListener("touchstart", (event) => {
-      if (valid() || btn.disabled) return;
-      const t = event.touches[0];
-      event.preventDefault();
-      flee(t.clientX, t.clientY);
-    }, { passive: false });
-    btn.addEventListener("transitionend", () => {
-      if (!tx && !ty) btn.style.willChange = "";
+    btn.addEventListener("click", (e) => {
+      if (e.detail > 0 && validCount() < 2) e.preventDefault();
     });
-    form.addEventListener("input", () => { if (valid()) settle(); });
+    const frame = (now) => {
+      const f = clamp((now - lastTime) / 16.667, 0, 2);
+      lastTime = Math.max(lastTime, now);
+      const n = validCount();
+      const calm = n === 2 || btn.disabled;
+      const { d, maxX, maxY } = limits();
+      let near = false;
+      if (!calm && pointer) {
+        const dx = d.left + d.width / 2 + pos.x - pointer.x;
+        const dy = d.top + d.height / 2 + pos.y - pointer.y;
+        const dist = Math.hypot(dx, dy) || 0.001;
+        const R = n === 0 ? 160 : 120;
+        const power = n === 0 ? 14 : 5;
+        if (dist < R) {
+          near = true;
+          const t = (R - dist) / R;
+          const push = t * t * (3 - 2 * t);
+          target.x += (dx / dist) * push * power * f;
+          target.y += (dy / dist) * push * power * 0.4 * f;
+          const cx = clamp(target.x, -maxX, maxX);
+          if (cx !== target.x && dist < R * 0.6 && now - lastEscape > 700) escape();
+          else target.x = cx;
+        }
+      }
+      target.x = clamp(target.x, -maxX, maxX);
+      target.y = clamp(target.y, -maxY, maxY);
+      if (!near) {
+        const pull = 1 - Math.pow(1 - (calm ? 0.1 : 0.02), f);
+        target.x -= target.x * pull;
+        target.y -= target.y * pull;
+      }
+      const stiffness = calm ? 0.07 : n === 0 ? 0.09 : 0.045;
+      const damping = Math.pow(calm ? 0.74 : 0.8, f);
+      vel.x = (vel.x + (target.x - pos.x) * stiffness * f) * damping;
+      vel.y = (vel.y + (target.y - pos.y) * stiffness * f) * damping;
+      const speed = Math.hypot(vel.x, vel.y);
+      if (speed > 11) { vel.x *= 11 / speed; vel.y *= 11 / speed; }
+      pos.x = clamp(pos.x + vel.x * f, -maxX, maxX);
+      pos.y = clamp(pos.y + vel.y * f, -maxY, maxY);
+      const lean = clamp(vel.x * 1.6, -10, 10);
+      tilt = clamp(tilt + (lean - tilt) * (1 - Math.pow(0.85, f)), -10, 10);
+      btn.style.transform =
+        `translate(-50%, -50%) translate(${pos.x.toFixed(2)}px, ${pos.y.toFixed(2)}px) rotate(${tilt.toFixed(2)}deg)`;
+      const show = clamp((Math.hypot(pos.x, pos.y) - 6) / 40, 0, 1);
+      const cx = d.width / 2, cy = d.height / 2;
+      line.setAttribute("x1", cx); line.setAttribute("y1", cy);
+      line.setAttribute("x2", cx + pos.x); line.setAttribute("y2", cy + pos.y);
+      anchor.setAttribute("cx", cx); anchor.setAttribute("cy", cy);
+      tether.style.opacity = show;
+      socket.style.opacity = show * 0.9;
+      socket.style.setProperty("--w", btn.offsetWidth + "px");
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
   })();
   // نسيت كلمة المرور: رابط واتساب مباشر للإدارة (لا خدمة بريد بعد)
 
 
-  /* خطوات إنشاء الحساب الثلاث */
-  let curStep=1;
-  const goStep=(n)=>{curStep=n;
-    form.querySelectorAll(".signup-panel").forEach(el=>el.hidden=+el.dataset.step!==n);
-    form.querySelectorAll("[data-step-dot]").forEach(el=>el.classList.toggle("is-active",+el.dataset.stepDot<=n));
-    const first=form.querySelector(`.signup-panel[data-step="${n}"] input:not([type=radio]):not([type=checkbox])`);
-    if(first) first.focus({preventScroll:true});
-  };
-  const nameOk2=(v)=>v.trim().length>=1&&v.trim().length<=40&&!/[<>]/.test(v);
-  const validStep=(n)=>{
-    if(n===1){
-      if(!nameOk2($("firstName").value)){showStatus("error","يرجى إدخال الاسم الأول صحيحًا.");$("firstName").focus();return false;}
-      if(!nameOk2($("lastName").value)){showStatus("error","يرجى إدخال الاسم الأخير صحيحًا.");$("lastName").focus();return false;}
-      if(!$("email").checkValidity()){showStatus("error","يرجى إدخال بريد إلكتروني صحيح.");$("email").focus();return false;}
-    }
-    if(n===2){
-      if(!passwordOk(password.value)){showStatus("error","كلمة المرور ضعيفة أو شائعة. اختر 8 أحرف على الأقل تجمع نوعين: حروف وأرقام أو رموز.");password.focus();return false;}
-      if(password.value!==confirmPassword.value){showStatus("error","كلمات المرور غير متطابقة.");confirmPassword.focus();return false;}
-    }
-    clearStatus(); return true;
-  };
-  form.querySelectorAll("[data-next]").forEach(b=>b.addEventListener("click",()=>{if(validStep(curStep))goStep(+b.dataset.next);}));
-  form.querySelectorAll("[data-back]").forEach(b=>b.addEventListener("click",()=>goStep(+b.dataset.back)));
-  form.addEventListener("keydown",(e)=>{if(e.key==="Enter"&&curStep<3&&e.target.tagName!=="TEXTAREA"){e.preventDefault();if(validStep(curStep))goStep(curStep+1);}});
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     clearStatus();
@@ -235,7 +251,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
     if (!email.checkValidity()) { showStatus("error", "يرجى إدخال بريد إلكتروني صحيح."); email.focus(); return; }
     if (!password.value) { showStatus("error", "يرجى إدخال كلمة المرور."); password.focus(); return; }
     const btn = form.querySelector(".auth-btn");
-    btn.disabled = true;
+    btn.disabled = true; btn.classList.add("is-loading");
     try {
       const data = await api("/api/auth/login", {
         method: "POST",
@@ -247,7 +263,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
     } catch (err) {
       showStatus("error", err.message);
       if (window.__pwError) window.__pwError();
-      btn.disabled = false;
+      btn.disabled = false; btn.classList.remove("is-loading");
     }
   });
 })();
