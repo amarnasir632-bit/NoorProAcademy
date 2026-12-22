@@ -43,6 +43,10 @@
       <a class="logo" href="dashboard.html"><img class="logo-icon" src="assets/logo-icon.svg" alt="" width="44" height="44"><span class="logo-text">Noor Pro Academy</span></a>
       <h1>إدارة الأكاديمية</h1>
       <p class="subtitle" id="adminDenied" hidden>حسابك الحالي ليس حساب إدارة، لذلك لا تظهر أدوات الإدارة هنا.</p>
+      <div id="adminDeniedBox" hidden>
+        <p class="subtitle" id="currentAccount"></p>
+        <button type="button" class="auth-btn" id="switchAccountBtn">الخروج والدخول بحساب الإدارة</button>
+      </div>
       <div id="adminOnly" hidden>
       <nav class="admin-tabs" aria-label="أقسام الإدارة">
         <button type="button" data-tab="overview" class="active">نظرة عامة</button>
@@ -670,11 +674,20 @@ $("inviteForm").addEventListener("submit", async (e) => {
       if (role === "admin") loadStaff();
       return;
     }
+    if (me.user && me.user.email)
+      $("currentAccount").textContent = "الحساب المسجّل الآن: " + me.user.email;
   } catch (e) {
-    if (e.status === 401) { window.location.href = "login.html"; return; }
+    if (e.status === 401) { window.location.href = "login.html?reason=admin"; return; }
   }
   $("adminDenied").hidden = false;
+  $("adminDeniedBox").hidden = false;
 })();
+$("switchAccountBtn").addEventListener("click", async () => {
+  try { await api("/api/auth/logout", { method: "POST",
+    headers: { "Content-Type": "application/json" }, body: "{}" }); } catch (e) {}
+  try { localStorage.removeItem("noorSessionToken"); } catch (e) {}
+  window.location.href = "login.html?reason=admin&switch=1";
+});
 
 
 /* تبويبات الإدارة */

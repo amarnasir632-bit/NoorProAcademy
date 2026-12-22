@@ -55,7 +55,7 @@ function setupGoogleButton() {
       });
       saveSession(data.token);
       showStatus("success", "تم دخول الإدارة عبر Google، جاري تحويلك...");
-      window.setTimeout(() => { window.location.href = "dashboard.html"; }, 400);
+      window.setTimeout(() => { window.location.href = "admin.html"; }, 400);
     } catch (err) {
       showStatus("error", err && err.message ? err.message : "تعذر الدخول عبر Google.");
       btn.disabled = false;
@@ -104,19 +104,25 @@ const deviceId = () => {
 const clearSession = () => { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} };
 const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } catch (e) { return false; } };
 
-/* طالب مسجّل: لوحته ظاهرة في الصفحات العامة، ولا يُعاد لنماذج الدخول/التسجيل */
+/* طالب مسجّل: لوحته ظاهرة في الصفحات العامة، ولا يُعاد لنماذج الدخول/التسجيل.
+   استثناء تبديل الحساب: ?reason=admin أو ?switch=1 يبقي نموذج الدخول ظاهرًا
+   حتى لو توجد جلسة طالب، وإلا لا يستطيع المدير الدخول بحساب الإدارة أبدًا. */
+const switchingAccount = () => {
+  const q = new URLSearchParams(location.search);
+  return q.get("reason") === "admin" || q.get("switch") === "1";
+};
 (() => {
   // زر الرجوع بعد الخروج قد يعرض صفحة محمية من ذاكرة المتصفح: أعد التحقق
   window.addEventListener("pageshow", (e) => {
     const protectedPage = document.body.classList.contains("page-dashboard");
     if (protectedPage && !hasSession()) { window.location.replace("login.html"); return; }
-    if (($("loginForm") || $("signupForm")) && hasSession()) {
+    if (($("loginForm") || $("signupForm")) && hasSession() && !switchingAccount()) {
       window.location.replace("dashboard.html"); return;
     }
     if (e.persisted && protectedPage) window.location.reload();
   });
   if (!hasSession()) return;
-  if ($("loginForm") || $("signupForm")) { window.location.replace("dashboard.html"); return; }
+  if (($("loginForm") || $("signupForm")) && !switchingAccount()) { window.location.replace("dashboard.html"); return; }
   // «لوحتي» للروابط فقط: زر الخروج ورابط الإدارة لا يُمسّان أبدًا
   document.querySelectorAll(
     "a.login-nav-btn:not(#adminLink), .footer-links a[href='login.html']").forEach((a) => {
@@ -136,7 +142,9 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
   setupPasswordToggle();
   setupGoogleButton();
   if (new URLSearchParams(location.search).get("reason") === "admin")
-    showStatus("info", "سجّل دخولك أولًا للوصول إلى إدارة الأكاديمية.");
+    showStatus("info", hasSession()
+      ? "أنت مسجّل بحساب آخر الآن. أدخل بريد حساب الإدارة وكلمة مروره للتبديل إليه."
+      : "سجّل دخولك أولًا للوصول إلى إدارة الأكاديمية.");
   form.addEventListener("input", clearStatus);
   // زر الدخول المستحيل (زي الفيديو): رصيف بيضاوي، مكان أصلي متقطع وخط ربط،
   // فيزياء زنبرك بسرعة وخماد، يبطأ كل ما اكتمل حقل، ويهدأ ويرجع مكانه
@@ -287,8 +295,12 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
         body: JSON.stringify({ email: email.value.trim(), password: password.value, deviceId: deviceId() }),
       });
       saveSession(data.token);
-      showStatus("success", "تم تسجيل الدخول، جاري تحويلك إلى لوحة التحكم...");
-      window.setTimeout(() => { window.location.href = "dashboard.html"; }, 400);
+      const staff = ["admin", "registrar", "teacher"].includes(data.user && data.user.role);
+      const toAdmin = staff || new URLSearchParams(location.search).get("reason") === "admin";
+      showStatus("success", toAdmin
+        ? "تم تسجيل الدخول، جاري تحويلك إلى إدارة الأكاديمية..."
+        : "تم تسجيل الدخول، جاري تحويلك إلى لوحة التحكم...");
+      window.setTimeout(() => { window.location.href = toAdmin ? "admin.html" : "dashboard.html"; }, 400);
     } catch (err) {
       showStatus("error", err.message);
       if (window.__pwError) window.__pwError();
