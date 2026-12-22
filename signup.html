@@ -20,13 +20,13 @@
       <button id="theme-toggle" class="theme-btn login-theme-btn" type="button" data-icon="svg" aria-label="تفعيل الوضع الليلي" aria-pressed="false"><svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button>
       <a class="logo" href="index.html" aria-label="Noor Pro Academy - الرئيسية"><img class="logo-icon" src="assets/logo-icon.png" alt="" width="44" height="44"><span class="logo-text">Noor Pro Academy</span></a>
       <h1>أنشئ حسابك الآن</h1>
-      <p class="subtitle">أنشئ حسابك واختر مسارك، وتفتح الدروس بعد منح الإدارة أهلية الوصول.</p>
+      <p class="subtitle">أنشئ حسابك واختر منهجًا أو أكثر، وتفتح الدروس بعد منح الإدارة أهلية الوصول.</p>
 
       <form id="signupForm" novalidate>
         <ol class="signup-steps" aria-label="خطوات إنشاء الحساب">
           <li class="is-active" data-step-dot="1"><span>1</span>الاسم والبريد</li>
           <li data-step-dot="2"><span>2</span>كلمة المرور</li>
-          <li data-step-dot="3"><span>3</span>المسار</li>
+          <li data-step-dot="3"><span>3</span>المناهج</li>
         </ol>
         <section class="signup-panel" data-step="1">
         <div class="row">
@@ -67,10 +67,10 @@
         </section>
         <section class="signup-panel" data-step="3" hidden>
         <fieldset class="track-boxes">
-          <legend>مسارك التعليمي</legend>
-          <label class="track-box"><input type="radio" name="trackId" value="english" required><span class="track-box-title">اللغة الإنجليزية</span><span>من الصفر حتى الاحتراف</span></label>
-          <label class="track-box"><input type="radio" name="trackId" value="arabic"><span class="track-box-title">اللغة العربية</span><span>قراءة وكتابة وتعبير</span></label>
-          <label class="track-box"><input type="radio" name="trackId" value="computer"><span class="track-box-title">الحاسوب</span><span>مهارات رقمية عملية</span></label>
+          <legend>مناهجك التعليمية — اختر واحدًا أو أكثر</legend>
+          <label class="track-box"><input type="checkbox" name="trackIds" value="english"><span class="track-box-title">اللغة الإنجليزية</span><span>من الصفر حتى الاحتراف</span></label>
+          <label class="track-box"><input type="checkbox" name="trackIds" value="arabic"><span class="track-box-title">اللغة العربية</span><span>قراءة وكتابة وتعبير</span></label>
+          <label class="track-box"><input type="checkbox" name="trackIds" value="computer"><span class="track-box-title">الحاسوب</span><span>مهارات رقمية عملية</span></label>
         </fieldset>
 
         <p class="switch-text"><button type="button" id="adminSignupToggle" class="link-btn">تسجيل إدارة الأكاديمية</button></p>

@@ -303,9 +303,9 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
   if (!form) return;
   // العين وشريط القوة والمتطلبات: js/password-ui.js (Premium Password UI)
   setupGoogleButton();
-  // اختيار المسار مسبقًا من زر «سجّل في المسار» (?track=english)
+  // اختيار منهج مسبقًا من زر «سجّل في المسار» (?track=english) — ويمكن إضافة غيره
   const wanted = new URLSearchParams(location.search).get("track");
-  if (wanted && ["english", "arabic", "computer"].includes(wanted)) { const r=form.querySelector(`input[name="trackId"][value="${wanted}"]`); if(r) r.checked=true; }
+  if (wanted && ["english", "arabic", "computer"].includes(wanted)) { const r=form.querySelector(`input[name="trackIds"][value="${wanted}"]`); if(r) r.checked=true; }
   // رمز الإدارة مخفي خلف رابط، لا يظهر للطالب العادي
   const adminToggle = $("adminSignupToggle");
   if (adminToggle) adminToggle.addEventListener("click", () => {
@@ -370,7 +370,8 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
     if (!passwordOk(password.value))
       return fail("كلمة المرور ضعيفة أو شائعة. اختر 8 أحرف على الأقل تجمع نوعين: حروف وأرقام أو رموز.", password);
     if (password.value !== confirmPassword.value) return fail("كلمات المرور غير متطابقة.", confirmPassword);
-    const trackEl=form.querySelector('input[name="trackId"]:checked'); if (!trackEl) { goStep(3); return fail("اختر مسارك التعليمي لإنشاء الحساب.", form.querySelector('input[name="trackId"]')); }
+    const trackIds=[...form.querySelectorAll('input[name="trackIds"]:checked')].map(el=>el.value);
+    if (!trackIds.length) { goStep(3); return fail("اختر منهجًا واحدًا على الأقل لإنشاء الحساب.", form.querySelector('input[name="trackIds"]')); }
     if (!$("terms").checked) return fail("يرجى الموافقة على الشروط والأحكام للمتابعة.", $("terms"));
 
     const btn = form.querySelector(".auth-btn");
@@ -383,7 +384,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
           lastName: $("lastName").value.trim(),
           email: $("email").value.trim(),
           password: password.value,
-          trackId: trackEl.value,
+          trackIds, trackId: trackIds[0],
           adminCode: ($("adminCode") ? $("adminCode").value.trim() : "") || undefined,
           deviceId: deviceId(),
           terms: true,
@@ -558,7 +559,7 @@ const hasSession = () => { try { return !!localStorage.getItem(SESSION_KEY); } c
         const hasAccess = granted.includes(t.id) || data.user.role === "admin";
         const count = data.videos.filter((v) => v.track_id === t.id).length;
         return `<div class="card"><div class="card-badge">${esc(t.badge)}</div>
-          <h3>${esc(t.title)}${t.chosen ? " — مسارك المختار" : ""}</h3>
+          <h3>${esc(t.title)}${t.chosen ? " — من مناهجك المختارة" : ""}</h3>
           <p>${!hasAccess
             ? "الدروس بانتظار منح الوصول من الإدارة."
             : enrolled

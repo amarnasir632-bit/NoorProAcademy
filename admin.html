@@ -64,7 +64,7 @@
       <section class="tab-panel" id="tab-students">
       <section class="admin-section" aria-labelledby="pendingTitle">
         <h2 id="pendingTitle">الطلاب وأهلية الوصول</h2>
-        <p class="subtitle">الطالب يسجل ويدخل حسابه، والدروس لا تفتح إلا بعد منحك أهلية الوصول لمساره. يمكنك سحبها في أي وقت.</p>
+        <p class="subtitle">الطالب يسجل ويدخل حسابه، والدروس لا تفتح إلا بعد منحك أهلية الوصول: امنح كل المناهج أو منهجًا معينًا، ويمكنك سحبها في أي وقت.</p>
         <input id="studentSearch" type="search" placeholder="ابحث بالاسم أو رقم الطالب (مثال NOR26128473)" style="width:100%;padding:14px;font-size:18px;margin:12px 0;border-radius:12px">
         <div id="pendingStudents"><p class="track-empty">جارٍ تحميل الطلاب...</p></div>
         <div id="accessAudit"></div>
@@ -297,7 +297,7 @@ async function loadPendingStudents() {
           <strong>${esc(st.name)}</strong>
           <span>رقم الطالب: <b dir="ltr">${esc(st.studentNumber || "—")}</b></span>
           <span dir="ltr">${esc(st.email)}</span>
-          <small>المسار المختار: ${esc((tracks.find((t) => t.id === st.chosenTrackId) || {}).title || "—")}
+          <small>المناهج المختارة: ${esc(((st.chosenTrackIds && st.chosenTrackIds.length ? st.chosenTrackIds : [st.chosenTrackId]).filter(Boolean).map((id) => (tracks.find((t) => t.id === id) || {}).title || id).join("، ")) || "—")}
             · ${new Date(st.createdAt * 1000).toLocaleString("ar")}</small>
           <small>${st.grantedTracks && st.grantedTracks.length
             ? "أهلية الوصول: " + st.grantedTracks.map((id) =>
@@ -311,6 +311,10 @@ async function loadPendingStudents() {
               data-track="${esc(t.id)}" data-action="${has ? "revoke" : "grant"}">
               ${has ? "سحب" : "منح"} ${esc(t.title)}</button>`;
           }).join("")}
+          ${(st.grantedTracks || []).length < tracks.length
+            ? '<button type="button" class="primary-btn access-btn" data-track="all" data-action="grant">منح كل المناهج</button>' : ""}
+          ${(st.grantedTracks || []).length
+            ? '<button type="button" class="secondary-btn access-btn" data-track="all" data-action="revoke">سحب كل المناهج</button>' : ""}
           <button type="button" class="secondary-btn reset-pw-btn">إعادة تعيين كلمة المرور</button>
         </div>
       </div>`).join("");

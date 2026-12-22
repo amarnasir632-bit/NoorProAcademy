@@ -11,7 +11,6 @@ CREATE TABLE IF NOT EXISTS users (
   status_updated_by TEXT,
   google_sub TEXT,
   chosen_track_id TEXT,
-  student_number TEXT,
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
@@ -38,7 +37,6 @@ CREATE TABLE IF NOT EXISTS videos (
   status TEXT NOT NULL DEFAULT 'uploading',
   youtube_id TEXT,
   description TEXT,
-  is_hidden INTEGER NOT NULL DEFAULT 0,
   uploaded_by TEXT NOT NULL REFERENCES users(id),
   created_at INTEGER NOT NULL
 );
@@ -54,6 +52,10 @@ CREATE TABLE IF NOT EXISTS stream_tokens (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_users_status_created ON users(status, created_at);
 
+CREATE TABLE IF NOT EXISTS chosen_tracks (
+  user_id TEXT NOT NULL REFERENCES users(id), track_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL, PRIMARY KEY (user_id, track_id)
+);
 CREATE TABLE IF NOT EXISTS access_grants (
   user_id TEXT NOT NULL REFERENCES users(id), track_id TEXT NOT NULL,
   granted_by TEXT, granted_at INTEGER NOT NULL,
@@ -65,5 +67,3 @@ CREATE TABLE IF NOT EXISTS access_audit (
   action TEXT NOT NULL, actor_id TEXT, created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_access_audit_user ON access_audit(user_id, created_at);
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_student_number ON users(student_number) WHERE student_number IS NOT NULL;

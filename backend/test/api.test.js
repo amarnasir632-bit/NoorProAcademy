@@ -525,3 +525,38 @@ test("security hardening: HTML name, common/weak password, student upload refuse
     { email: "nobody@b.com", password: "WrongPass9" }), env)).json();
   assert.equal(e1.error, e2.error);
 });
+
+test("multi-track signup; admin grants one track then all tracks", async () => {
+  const env = makeEnv();
+  let r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "طالب", lastName: "متعدد", email: "m@b.com", password: "NoorLearn9",
+      terms: true, trackIds: ["english", "computer", "english"] }), env);
+  assert.equal(r.status, 201);
+  const body = await r.json();
+  assert.deepEqual(body.user.chosenTrackIds, ["english", "computer"]);
+  assert.deepEqual(body.user.grantedTracks, []);
+  r = await worker.fetch(req("/api/me/dashboard",
+    { headers: { Authorization: "Bearer " + body.token } }), env);
+  const dash = await r.json();
+  assert.deepEqual(dash.tracks.filter((t) => t.chosen).map((t) => t.id), ["english", "computer"]);
+  // منهج غير صحيح يرفض
+  r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "طالب", lastName: "خطأ", email: "x@b.com", password: "NoorLearn9",
+      terms: true, trackIds: ["english", "nope"] }), env);
+  assert.equal(r.status, 400);
+  // إدارة: منح منهج معين ثم كل المناهج
+  r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com", password: "adminpass1",
+      terms: true, adminCode: "test-admin-secret-code-123" }), env);
+  const admin = (await r.json()).token;
+  r = await worker.fetch(req("/api/admin/students",
+    { headers: { Authorization: "Bearer " + admin } }), env);
+  const st = (await r.json()).students.find((s) => s.email === "m@b.com");
+  assert.deepEqual(st.chosenTrackIds, ["english", "computer"]);
+  r = await worker.fetch(post(`/api/admin/students/${st.id}/access`,
+    { trackId: "computer", action: "grant" }, admin), env);
+  assert.deepEqual((await r.json()).grantedTracks, ["computer"]);
+  r = await worker.fetch(post(`/api/admin/students/${st.id}/access`,
+    { trackId: "all", action: "grant" }, admin), env);
+  assert.deepEqual((await r.json()).grantedTracks.sort(), ["arabic", "computer", "english"]);
+});
