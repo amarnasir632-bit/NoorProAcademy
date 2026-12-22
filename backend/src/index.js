@@ -11,7 +11,7 @@ const SESSION_DAYS = 30;
 // حماية محتوى خفيفة (قبل التشفير الكامل لاحقًا): رابط بث قصير العمر
 // مربوط بحساب الطالب وجلسته وبصمة جهازه/شبكته، يُجدَّد أثناء المشاهدة.
 const STREAM_TOKEN_MINUTES = 10;
-const MAX_STUDENT_SESSIONS = 2; // جهازان لكل طالب: هاتف + حاسوب مثلًا
+const MAX_DEVICE_SESSIONS = 3; // ثلاثة أجهزة لكل حساب طالب أو إدارة، والرابع يُرفض
 const MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024; // 2GB ceiling; R2 multipart handles it in parts
 const VIDEO_TYPES = { "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov" };
 
@@ -188,17 +188,17 @@ async function deviceKey(req, deviceId) {
   const id = String(deviceId || "").trim().slice(0, 80);
   return id ? sha256("dev:" + id) : sha256("fp:" + await clientHash(req));
 }
-// يرجع رمز الجلسة، أو null إذا تجاوز الطالب حد الجلسات المتزامنة.
+// يرجع رمز الجلسة، أو null إذا تجاوز حساب الطالب أو الإدارة حد الأجهزة.
 async function newSession(env, userId, req, deviceId, role) {
   const key = req ? await deviceKey(req, deviceId) : null;
   await env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND expires_at<=?")
     .bind(userId, now()).run();
   if (key) await env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND device_key=?")
     .bind(userId, key).run();
-  if (role === "student") {
+  if (role === "student" || role === "admin") {
     const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id=?")
       .bind(userId).first();
-    if (row && row.n >= MAX_STUDENT_SESSIONS) return null;
+    if (row && row.n >= MAX_DEVICE_SESSIONS) return null;
   }
   const token = hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
   await env.DB.prepare(
@@ -207,7 +207,7 @@ async function newSession(env, userId, req, deviceId, role) {
   return token;
 }
 const SESSION_LIMIT_MSG =
-  "حسابك مسجّل الدخول على جهازين بالفعل. سجّل الخروج من أحد الجهازين ثم حاول مرة أخرى، أو تواصل مع إدارة الأكاديمية.";
+  "حسابك مسجّل الدخول على ثلاثة أجهزة بالفعل. سجّل الخروج من أحد الأجهزة ثم حاول مرة أخرى، أو تواصل مع إدارة الأكاديمية.";
 const isAdminEmail = (env, email) =>
   (env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).includes(email);
 
@@ -991,7 +991,9 @@ async function googleAdminLogin(env, req) {
       .bind(claims.sub, user.id).run();
     user = { ...user, google_sub: claims.sub, status: "approved" };
   }
-  return json(env, req, { token: await newSession(env, user.id, req, b.deviceId, user.role), user: publicUser(user) });
+  const token = await newSession(env, user.id, req, b.deviceId, user.role);
+  if (!token) return fail(env, req, 403, SESSION_LIMIT_MSG);
+  return json(env, req, { token, user: publicUser(user) });
 }
 
 export default {

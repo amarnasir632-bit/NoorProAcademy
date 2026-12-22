@@ -438,20 +438,21 @@ test("content protection: session/device-bound short stream link, renew, session
   }), env);
   assert.equal(r.status, 403);
 
-  // حد الجلسات: جهازان يعملان، الثالث يُرفض برسالة عربية، وإعادة الدخول
-  // من جهاز معروف لا تُقفل، وبعد خروج جهاز يدخل الثالث
+  // حد الجلسات: ثلاثة أجهزة تعمل، الرابع يُرفض برسالة عربية، وإعادة الدخول
+  // من جهاز معروف لا تُقفل، وبعد خروج جهاز يدخل الرابع
   const login = (deviceId) => worker.fetch(req("/api/auth/login", {
     method: "POST", headers: UA1,
     body: JSON.stringify({ email: "b-protect@b.com", password: "NoorLearn9", deviceId }),
   }), env);
   r = await login("device-b2"); assert.equal(r.status, 200);
   const b2 = (await r.json()).token;
-  r = await login("device-b3");
+  r = await login("device-b3"); assert.equal(r.status, 200);
+  r = await login("device-b4");
   assert.equal(r.status, 403);
-  assert.match((await r.json()).error, /جهازين/);
+  assert.match((await r.json()).error, /ثلاثة أجهزة/);
   r = await login("device-b1"); assert.equal(r.status, 200); // جهازه المعتاد
   await worker.fetch(post("/api/auth/logout", {}, b2), env);
-  r = await login("device-b3"); assert.equal(r.status, 200);
+  r = await login("device-b4"); assert.equal(r.status, 200);
 
   r = await worker.fetch(req("/api/health"), env);
   assert.equal((await r.json()).features.contentProtection, true);
@@ -691,4 +692,20 @@ test("staff accounts, roles, invites, lesson edit/hide/cover", async () => {
   assert.equal(vids[0].hidden, true);
   assert.equal(vids[0].hasCover, true);
   assert.equal(vids[0].title, "درس معدل");
+});
+
+test("device limit: admin account also capped at three devices, fourth rejected", async () => {
+  const env = makeEnv();
+  let r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com", password: "adminpass1",
+      terms: true, adminCode: "test-admin-secret-code-123", deviceId: "admin-dev-1" }), env);
+  assert.equal(r.status, 201);
+  const login = (deviceId) => worker.fetch(post("/api/auth/login",
+    { email: "info@alwarithtech.com", password: "adminpass1", deviceId }), env);
+  r = await login("admin-dev-2"); assert.equal(r.status, 200);
+  r = await login("admin-dev-3"); assert.equal(r.status, 200);
+  r = await login("admin-dev-4");
+  assert.equal(r.status, 403);
+  assert.match((await r.json()).error, /ثلاثة أجهزة/);
+  r = await login("admin-dev-1"); assert.equal(r.status, 200); // جهاز معروف لا يُقفل
 });
