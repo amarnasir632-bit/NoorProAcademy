@@ -136,8 +136,7 @@ function ensureSchema(env) {
       // بأمر المالك 2026-12-22: بريد الإدارة المضبوط في ADMIN_EMAILS
       // (info@alwarithtech.com) حساب إدارة معتمد في القاعدة نفسها، حتى لو
       // أُنشئ الحساب قبل ضبط الدور. القائمة من إعدادات الخادم لا من المستخدم.
-      for (const email of (env.ADMIN_EMAILS || "").split(",")
-        .map((s) => s.trim().toLowerCase()).filter(Boolean))
+      for (const email of adminEmails(env))
         await env.DB.prepare(
           `UPDATE users SET role='admin', status='approved'
            WHERE lower(email)=? AND (role<>'admin' OR COALESCE(status,'approved')<>'approved')`)
@@ -253,8 +252,14 @@ async function newSession(env, userId, req, deviceId, role) {
 }
 const SESSION_LIMIT_MSG =
   "حسابك مسجّل الدخول على ثلاثة أجهزة بالفعل. سجّل الخروج من أحد الأجهزة ثم حاول مرة أخرى، أو تواصل مع إدارة الأكاديمية.";
-const isAdminEmail = (env, email) =>
-  (env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).includes(email);
+// بريدا إدارة المالك مثبّتان في الكود نفسه (2026-12-22): متغير ADMIN_EMAILS
+// في إعدادات الـWorker الحي لم يكن مضبوطًا، فبقي info طالبًا رغم الترقية.
+// الترقية لا تتم إلا لحساب موجود يدخل بكلمة مروره الصحيحة، والتسجيل بهذين
+// البريدين ما يزال يتطلب ADMIN_SIGNUP_CODE، فلا ثغرة انتحال.
+const OWNER_ADMIN_EMAILS = ["info@alwarithtech.com", "admin@alwarithtech.com"];
+const adminEmails = (env) => [...new Set([...OWNER_ADMIN_EMAILS,
+  ...(env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)])];
+const isAdminEmail = (env, email) => adminEmails(env).includes(email);
 
 // Admin role is NEVER granted by email alone: registering with an admin email
 // also requires the ADMIN_SIGNUP_CODE Worker secret (set in Cloudflare, never
@@ -1141,6 +1146,20 @@ export default {
         const token = (req.headers.get("Authorization") || "").slice(7);
         await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha256(token)).run();
         return json(env, req, { ok: true });
+      }
+      if (path === "/api/auth/change-password" && req.method === "POST") {
+        const b = await body(req);
+        const row = await env.DB.prepare(
+          "SELECT password_hash,password_salt FROM users WHERE id=?").bind(user.id).first();
+        const { hash } = await hashPassword(String(b.currentPassword || ""), row.password_salt);
+        if (!timingSafeEqual(hash, row.password_hash))
+          return fail(env, req, 401, "كلمة المرور الحالية غير صحيحة.");
+        const password = String(b.password || "");
+        if (!validPassword(password)) return fail(env, req, 400, PASSWORD_MSG);
+        const fresh = await hashPassword(password);
+        await env.DB.prepare("UPDATE users SET password_hash=?,password_salt=? WHERE id=?")
+          .bind(fresh.hash, fresh.salt, user.id).run();
+        return json(env, req, { ok: true, message: "تم تغيير كلمة المرور." });
       }
       if ((user.status || "approved") === "rejected")
         return json(env, req, {

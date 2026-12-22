@@ -224,6 +224,31 @@ test("admin signup fails closed without secret; configured admin email is admin 
   assert.equal(promoted.status, "approved");
   assert.equal(env2._db.prepare(
     "SELECT role FROM users WHERE email='info@alwarithtech.com'").get().role, "admin");
+
+  // بريدا المالك مثبّتان في الكود: الترقية تعمل حتى لو ADMIN_EMAILS غير
+  // مضبوطة في إعدادات الـWorker الحي (سبب بقاء info طالبًا 2026-12-22)
+  const env3 = makeEnv();
+  delete env3.ADMIN_EMAILS;
+  r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "إدارة", lastName: "نور", email: "a@b.com", password: "NoorAdmin9", terms: true, trackId: "english" }), env3);
+  assert.equal(r.status, 201);
+  env3._db.prepare("UPDATE users SET email='admin@alwarithtech.com', status='pending'").run();
+  r = await worker.fetch(post("/api/auth/login",
+    { email: "admin@alwarithtech.com", password: "NoorAdmin9" }), env3);
+  assert.equal(r.status, 200);
+  const login3 = await r.json();
+  assert.equal(login3.user.role, "admin");
+  // تغيير كلمة المرور ذاتيًا بالحالية الصحيحة فقط
+  r = await worker.fetch(post("/api/auth/change-password",
+    { currentPassword: "wrong-pass1", password: "admin1234" }, login3.token), env3);
+  assert.equal(r.status, 401);
+  r = await worker.fetch(post("/api/auth/change-password",
+    { currentPassword: "NoorAdmin9", password: "admin1234" }, login3.token), env3);
+  assert.equal(r.status, 200);
+  r = await worker.fetch(post("/api/auth/login",
+    { email: "admin@alwarithtech.com", password: "admin1234" }), env3);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).user.role, "admin");
 });
 
 test("google admin login: fail-closed unconfigured; verified admin email links via Firebase token", async () => {
