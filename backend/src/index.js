@@ -133,6 +133,15 @@ function ensureSchema(env) {
           `INSERT OR IGNORE INTO access_grants(user_id,track_id,granted_by,granted_at)
            SELECT id,?,NULL,? FROM users WHERE role='student' AND COALESCE(status,'approved')='approved'`)
           .bind(t.id, now()).run();
+      // بأمر المالك 2026-12-22: بريد الإدارة المضبوط في ADMIN_EMAILS
+      // (info@alwarithtech.com) حساب إدارة معتمد في القاعدة نفسها، حتى لو
+      // أُنشئ الحساب قبل ضبط الدور. القائمة من إعدادات الخادم لا من المستخدم.
+      for (const email of (env.ADMIN_EMAILS || "").split(",")
+        .map((s) => s.trim().toLowerCase()).filter(Boolean))
+        await env.DB.prepare(
+          `UPDATE users SET role='admin', status='approved'
+           WHERE lower(email)=? AND (role<>'admin' OR COALESCE(status,'approved')<>'approved')`)
+          .bind(email).run();
     })().catch((e) => { schemaReadyByDb.delete(env.DB); throw e; });
     schemaReadyByDb.set(env.DB, schemaReady);
   }
@@ -313,8 +322,15 @@ async function login(env, req) {
   const { hash } = await hashPassword(password, u.password_salt);
   if (!timingSafeEqual(hash, u.password_hash))
     return fail(env, req, 401, "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
-  // No auto-promotion on login: role is fixed at signup (admin only with the
-  // secret code), so a squatted admin-email account can never gain admin here.
+  // بأمر المالك 2026-12-22: بريد الإدارة المضبوط في ADMIN_EMAILS
+  // (info@alwarithtech.com) إدارة معتمدة؛ يُرقّى في القاعدة عند دخوله
+  // بكلمة مروره الصحيحة حتى لو أُنشئ الحساب طالبًا قبل ضبط الدور.
+  if (isAdminEmail(env, email) &&
+      (u.role !== "admin" || (u.status || "approved") !== "approved")) {
+    await env.DB.prepare(
+      "UPDATE users SET role='admin', status='approved' WHERE id=?").bind(u.id).run();
+    u.role = "admin"; u.status = "approved";
+  }
   if ((u.status || "approved") === "rejected")
     return json(env, req, {
       error: "لم تتم الموافقة على حسابك. تواصل مع إدارة الأكاديمية.",

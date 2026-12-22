@@ -200,7 +200,7 @@ test("full flow: self signup with track, locked lessons, grant, enroll, upload, 
   assert.equal(r.status, 401);
 });
 
-test("admin signup fails closed without secret; login never auto-promotes", async () => {
+test("admin signup fails closed without secret; configured admin email is admin in DB", async () => {
   // secret not configured in Cloudflare yet -> admin email cannot register at all
   const env = makeEnv();
   delete env.ADMIN_SIGNUP_CODE;
@@ -209,16 +209,21 @@ test("admin signup fails closed without secret; login never auto-promotes", asyn
       adminCode: "anything-anything-anything" }), env);
   assert.equal(r.status, 403);
 
-  // pre-existing student row that somehow holds the admin email stays student on login
+  // بأمر المالك: حساب بريد الإدارة المضبوط في ADMIN_EMAILS يُرقّى إدارة
+  // معتمدة في القاعدة حتى لو أُنشئ طالبًا قبل ضبط الدور
   const env2 = makeEnv();
   r = await worker.fetch(post("/api/auth/signup",
     { firstName: "طالب", lastName: "عادي", email: "s@b.com", password: "NoorLearn9", terms: true, trackId: "arabic" }), env2);
   assert.equal(r.status, 201);
-  env2._db.prepare("UPDATE users SET email='info@alwarithtech.com', status='approved'").run();
+  env2._db.prepare("UPDATE users SET email='info@alwarithtech.com', status='pending'").run();
   r = await worker.fetch(post("/api/auth/login",
     { email: "info@alwarithtech.com", password: "NoorLearn9" }), env2);
   assert.equal(r.status, 200);
-  assert.equal((await r.json()).user.role, "student");
+  const promoted = (await r.json()).user;
+  assert.equal(promoted.role, "admin");
+  assert.equal(promoted.status, "approved");
+  assert.equal(env2._db.prepare(
+    "SELECT role FROM users WHERE email='info@alwarithtech.com'").get().role, "admin");
 });
 
 test("google admin login: fail-closed unconfigured; verified admin email links via Firebase token", async () => {
