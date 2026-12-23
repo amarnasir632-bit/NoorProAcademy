@@ -1400,7 +1400,39 @@ header{background:#12312c;backdrop-filter:none}
 .page-login .auth-btn{background:#128a76;color:#fff;opacity:1}
 .page-login .login-dock{background:#eef6f3}
 
-.page-login .auth-btn{background:#128a76!important;color:#fff!important;opacity:1!important;transform:none!important}
+.page-login .auth-btn{background:#128a76!important;color:#fff!important;opacity:1!important}
 
 /* طلب الأكاديمية 2026-12-23: التصميم القديم بدون glass نهائيًا */
 *,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+
+/* إصلاح 2026-12-23: القديم بلا glass في كل الصفحات، لا محتوى مختفي بأنيميشن */
+.page-auth .form-container>*,.page-auth .feature,.page-auth .form-container,.page-auth .image-overlay{animation:none!important;opacity:1!important}
+.page-auth .form-container>*:not(form){transform:none!important}
+body{background:#f7f5f0;color:#102a2a}
+body::before,body::after{display:none!important}
+header{background:#12312c!important}
+.menu-btn{color:#fff}
+@media(max-width:850px){.nav-links{background:#12312c!important}.nav-links a{color:#fff!important}}
+.card,.faq-item,.steps-grid li,.contact-option,.track-playlist,.pending-box,.track-empty,.pw-reqs,.pw-dialog,.lesson-row,.student-row,.track-box,body .overview-card,.card-meta,.track-enroll{background:#fff!important;box-shadow:0 10px 30px rgba(7,60,54,.10)!important}
+.page-home main.container{background:transparent!important;box-shadow:none!important}
+body:not(.page-home) main.container{background:transparent}
+.live{background:linear-gradient(90deg,#0d6b5c,#128a76)!important;color:#fff}
+footer{background:#12312c!important;color:#fff}
+.page-auth .auth-wrapper{background:#f7f5f0!important}
+.page-auth .form-container{background:#fff!important;box-shadow:0 18px 44px rgba(7,60,54,.14)!important;border-radius:24px}
+.page-auth .auth-image-side{background:linear-gradient(160deg,#128a76,#0a4f45)!important}
+.page-auth .image-overlay{background:transparent!important;box-shadow:none!important;color:#fff}
+.page-auth .logo-text{color:#123d38!important}
+.page-auth h1,.page-auth h2{color:#123d38}
+.page-auth .subtitle,.page-auth label,.page-auth .switch-text{color:#40585a}
+.input-group input,.input-group select,input[type=search]{background:#fff!important;color:#102a2a!important;border:1.5px solid #9db8b2!important;border-radius:14px!important}
+.auth-btn,.primary-btn{border-radius:14px!important}
+.secondary-btn{background:#eef6f3!important;color:#0d4f45!important;border-radius:14px!important}
+.hero-panel{background:#fff!important}
+html.dark body{background:#071a18!important;color:#e8f3f1}
+html.dark .card,html.dark .faq-item,html.dark .steps-grid li,html.dark .contact-option,html.dark .lesson-row,html.dark .student-row,html.dark .track-box,html.dark .page-auth .form-container{background:#0d2623!important;color:#e8f3f1}
+html.dark .page-auth .auth-wrapper{background:#071a18!important}
+html.dark .page-auth .logo-text,html.dark .page-auth h1,html.dark .page-auth h2{color:#e8f3f1!important}
+html.dark .page-auth .subtitle,html.dark .page-auth label,html.dark .page-auth .switch-text{color:#b2c4c0}
+html.dark .input-group input,html.dark .input-group select{background:#071a18!important;color:#e8f3f1!important;border-color:#2a4a45!important}
+html.dark .hero-panel{background:#0d2623!important}
