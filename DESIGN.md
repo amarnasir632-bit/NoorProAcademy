@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: NoorProAcademy — أكاديمية نور
-description: أكاديمية تعليمية عربية RTL، هوية خضراء زجاجية، هاتف أولاً وطالب ضعيف تقنيًا هو المعيار
+description: أكاديمية تعليمية عربية RTL، هوية خضراء صلبة — الواجهة القديمة الأصلية (noor_acadmy.zip) بطلب عمار 2026-12-23، بلا glass، هاتف أولاً وطالب ضعيف تقنيًا هو المعيار
 colors:
   primary: "#0F9D8A"
   primary-hover: "#0B8173"
@@ -45,9 +45,9 @@ typography:
     lineHeight: 1.4
 rounded:
   sm: 12px
-  row: 24px
-  card: 32px
-  panel: 40px
+  row: 14px
+  card: 18px
+  panel: 24px
   full: 9999px
 spacing:
   sm: 8px
@@ -59,19 +59,19 @@ components:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.surface}"
     typography: "{typography.label-md}"
-    rounded: "{rounded.full}"
+    rounded: "{rounded.sm}"
     padding: 12px
   button-secondary:
     backgroundColor: "{colors.tertiary}"
     textColor: "{colors.secondary}"
     typography: "{typography.label-md}"
-    rounded: "{rounded.full}"
+    rounded: "{rounded.sm}"
     padding: 12px
   input:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.on-surface}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.full}"
+    rounded: "{rounded.sm}"
     padding: 12px
   card:
     backgroundColor: "{colors.surface}"
@@ -82,7 +82,7 @@ components:
     backgroundColor: "{colors.primary-hover}"
     textColor: "{colors.surface}"
     typography: "{typography.label-md}"
-    rounded: "{rounded.full}"
+    rounded: "{rounded.sm}"
     padding: 12px
   page:
     backgroundColor: "{colors.neutral}"
@@ -104,15 +104,15 @@ components:
     padding: 16px
   status-success:
     backgroundColor: "{colors.success}"
-    rounded: "{rounded.full}"
+    rounded: "{rounded.sm}"
     padding: 8px
   status-warning:
     backgroundColor: "{colors.warning}"
-    rounded: "{rounded.full}"
+    rounded: "{rounded.sm}"
     padding: 8px
   status-error:
     backgroundColor: "{colors.error}"
-    rounded: "{rounded.full}"
+    rounded: "{rounded.sm}"
     padding: 8px
   dark-page:
     backgroundColor: "{colors.dark-background}"
@@ -142,9 +142,10 @@ components:
 أكاديمية تعليمية عربية: `lang="ar" dir="rtl"` في كل صفحة، هاتف
 أولاً، والطالب أو المدير الضعيف تقنيًا هو المعيار — مهمة واحدة وزر
 أساسي واحد واضح لكل شاشة، وتبويبات للصفحات كثيفة البيانات (الإدارة)
-بدل الحشر. المزاج: أخضر مزرقّ هادئ ونظيف، وستايل لوحة تسجيل الدخول هو ستايل
-الموقع كله (قرار عمار 2026-12-22): زجاجي فوق تدرج أخضر في كل صفحة،
-ومرح محسوب في تفصيلة واحدة (زر الدخول الهارب) لا في كل شيء.
+بدل الحشر. المزاج: أخضر مزرقّ هادئ ونظيف. **الواجهة القديمة الأصلية
+من `noor_acadmy.zip` هي المرجع (قرار عمار 2026-12-23)** — هيرو فاتح،
+هيدر أبيض، بطاقات بيضاء، بلا glass وبلا زر هارب؛ كل وصف زجاجي لاحق
+في هذا الملف ملغي بهذا القرار (انظر آخر الملف).
 الشعار كما هو و**بدون خلفية** (قرار عمار 2026-12-22): PNG شفاف
 (`logo-full.svg`/`logo-icon.svg`/`favicon.svg` (شفافة، WebP مضمّن))، لا صندوق أبيض ولا ظل
 مستطيل خلفه في أي صفحة أو وضع؛ وفي الداكن نسخة `logo-full-dark.svg`
@@ -322,3 +323,7 @@ components:
   الهارب، أو تقوية سياسة كلمة المرور من الواجهة.
 
 > 2026-12-23: عمار طلب الرجوع للواجهة القديمة (هيرو غامق، بطاقة شعار بيضاء، مسارات على خلفية داكنة، شريط فصل مباشر أخضر، لوحة خضراء جانبية في الدخول/الإنشاء، بلا زجاج). طُبقت محليًا في css/style.css وindex.html وبانتظار معاينته قبل النشر؛ الميزات الجديدة (ضيف/مجاني/أجهزة/إدارة) باقية.
+
+
+## قرار 2026-12-23 — الواجهة القديمة
+UI من ملف `noor_acadmy.zip` حرفيًا (هيرو فاتح، هيدر أبيض، بطاقات بيضاء زوايا 18، أزرار 11-12، لوحة خضراء جانبية للدخول). أي إضافة بصرية بعدها ملغية: glass، كبسولات، زر دخول هارب وحبل، hero kicker/trust/mini، واتساب عائم، موشن دائرة الثيم. UX باقي كما هو: تصفح ضيف، دروس مجانية، تسجيل 3 خطوات متعدد المناهج، حد أجهزة، إدارة وصلاحيات. الصفحات الجديدة تُنسّق بامتداد في آخر `css/style.css` بنفس ألوان القديم فقط.

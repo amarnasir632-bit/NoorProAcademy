@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;800&display=swap" rel="stylesheet">
 <script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList.add("dark");}catch(e){}</script>
-<link rel="stylesheet" href="css/style.css?v=20261223c">
+<link rel="stylesheet" href="css/style.css?v=20261223old">
 </head>
 <body class="page-auth page-login page-signup">
 
@@ -49,16 +49,16 @@
         </section>
         <section class="signup-panel" data-step="2" hidden>
         <div class="input-group">
-          <div class="password-wrapper pw-float">
-            <input type="password" id="password" name="password" placeholder=" " autocomplete="new-password" minlength="8" required data-premium-password>
-            <label for="password">كلمة المرور</label>
+          <label for="password">كلمة المرور</label>
+          <div class="password-wrapper">
+            <input type="password" id="password" name="password" placeholder="8 أحرف على الأقل" autocomplete="new-password" minlength="8" required data-premium-password>
           </div>
         </div>
 
         <div class="input-group">
-          <div class="password-wrapper pw-float">
-            <input type="password" id="confirmPassword" name="confirmPassword" placeholder=" " autocomplete="new-password" required data-premium-password="simple">
-            <label for="confirmPassword">تأكيد كلمة المرور</label>
+          <label for="confirmPassword">تأكيد كلمة المرور</label>
+          <div class="password-wrapper">
+            <input type="password" id="confirmPassword" name="confirmPassword" placeholder="أعد كتابة كلمة المرور" autocomplete="new-password" required data-premium-password="simple">
           </div>
           <span id="matchMsg" aria-live="polite"></span>
         </div>

@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261223c">
+<link rel="stylesheet" href="css/style.css?v=20261223old">
 <script>
 /* تطبيق الوضع الليلي مبكراً لتجنب وميض الصفحة */
 try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList.add("dark");}catch(e){}
@@ -38,30 +38,38 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
 <section class="hero" id="top">
   <div class="container hero-content">
     <div class="hero-text">
-      <span class="hero-kicker">أكاديمية نور — 3 مسارات واضحة</span>
-      <h1>تعلّم اليوم... وقُد المستقبل</h1>
-      <p>سجّل في دقائق، اختر منهجًا أو أكثر، وتابع دروسك بعد منح الإدارة الوصول لكل منهج. السعر ومدة الوصول تؤكدهما الإدارة قبل أي دفع.</p>
+      <h1>تعلم اليوم... وقُد المستقبل</h1>
+      <p>منصة تعليمية لتعلم اللغة الإنجليزية والعربية ومهارات الحاسوب.</p>
       <div class="hero-buttons">
         <a class="primary-btn" href="signup.html">ابدأ التعلم الآن</a>
-        <a class="secondary-btn" href="tracks.html#free-lessons">عاين الدورات والدروس المجانية</a>
         <a class="secondary-btn" href="tracks.html">استكشف الدورات</a>
       </div>
-    <ul class="hero-trust"><li>تسجيل في 3 خطوات</li><li>منح لكل منهج</li><li>دروس محمية</li><li>وضع داكن</li></ul>
     </div>
-    <div class="hero-visual"><div class="hero-panel"><img src="assets/logo-full.svg" alt="شعار Noor Pro Academy" width="360" height="244"><div class="hero-mini"><div>اللغة الإنجليزية <span>4 مستويات</span></div><div>اللغة العربية <span>4 محاور</span></div><div>الحاسوب <span>3 محاور</span></div></div></div></div>
+    <div class="hero-image"><img src="assets/logo-full.svg" alt="شعار Noor Pro Academy" width="360" height="244"></div>
   </div>
 </section>
-<section class="old-tracks"><div class="container">
-<h2 class="section-title">المسارات التعليمية</h2>
-<div class="old-grid">
-<div class="old-card"><h3>اللغة الإنجليزية</h3><p>تعلّم الإنجليزية من الصفر حتى الاحتراف بمنهج واضح ومتابعة مستمرة.</p><a href="tracks.html">سجّل في المسار</a></div>
-<div class="old-card"><h3>اللغة العربية</h3><p>قراءة وكتابة وتعبير بأساليب سهلة تناسب جميع المستويات.</p><a href="tracks.html">سجّل في المسار</a></div>
-<div class="old-card"><h3>الحاسوب</h3><p>أساسيات الحاسوب والبرامج المكتبية والمهارات الرقمية الحديثة.</p><a href="tracks.html">سجّل في المسار</a></div>
-</div></div></section>
-<section class="old-live"><div class="container">
-<h2>الفصل المباشر القادم</h2><p>تابع الفصول المباشرة مع أساتذة الأكاديمية.</p>
-<a class="primary-btn" href="live.html">انضم الآن</a>
-</div></section>
+
+<section class="tracks" id="tracks">
+  <div class="container">
+    <div class="section-header">
+      <h2 class="section-title">المسارات التعليمية</h2>
+      <p class="section-subtitle">اختر المسار الذي يناسب أهدافك وابدأ رحلتك بخطوات واضحة ومنظمة.</p>
+    </div>
+    <div class="cards">
+      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/english.mp4" poster="assets/videos/english.jpg" muted loop playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار اللغة الإنجليزية" width="720" height="404"></video><div class="card-badge">EN</div></div><h3>اللغة الإنجليزية</h3><p>تعلم من الصفر حتى الاحتراف في المحادثة والقراءة والكتابة.</p><a href="signup.html?track=english" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
+      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/arabic.mp4" poster="assets/videos/arabic.jpg" muted loop playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار اللغة العربية" width="720" height="404"></video><div class="card-badge">AR</div></div><h3>اللغة العربية</h3><p>إتقان النحو والإملاء والبلاغة والتواصل السليم.</p><a href="signup.html?track=arabic" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
+      <div class="card"><div class="card-media"><video class="card-video" src="assets/videos/computer.mp4" poster="assets/videos/computer.jpg" muted loop playsinline preload="metadata" aria-label="فيديو تعريفي قصير لمسار الحاسوب" width="720" height="404"></video><div class="card-badge">IT</div></div><h3>الحاسوب</h3><p>أساسيات الحاسوب والتطبيقات المكتبية والمهارات الرقمية الحديثة.</p><a href="signup.html?track=computer" class="card-link">سجّل في المسار <span aria-hidden="true">←</span></a></div>
+    </div>
+  </div>
+</section>
+
+<section class="live" id="live">
+  <div class="container">
+    <h2>الفصل المباشر القادم</h2>
+    <p>محادثة اللغة الإنجليزية | السبت 7:00 مساءً</p>
+    <a class="primary-btn" href="live.html">انضم الآن</a>
+  </div>
+</section>
 
 <footer id="contact">
   <div class="container">
@@ -78,7 +86,6 @@ try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList
   </div>
 </footer>
 
-<a class="whatsapp-float" href="https://wa.me/211913409769?text=%D8%A7%D9%84%D8%B3%D9%84%D8%A7%D9%85%20%D8%B9%D9%84%D9%8A%D9%83%D9%85%D8%8C%20%D8%A3%D8%B1%D9%8A%D8%AF%20%D8%A7%D9%84%D8%A7%D8%B3%D8%AA%D9%81%D8%B3%D8%A7%D8%B1%20%D8%B9%D9%86%20%D8%A3%D9%83%D8%A7%D8%AF%D9%8A%D9%85%D9%8A%D8%A9%20%D9%86%D9%88%D8%B1%20%D8%A8%D8%B1%D9%88" target="_blank" rel="noopener" aria-label="راسلنا على واتساب"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.4A8.5 8.5 0 1 1 21 11.5z"/></svg></a>
 <script defer src="js/config.js"></script>
 <script defer src="js/theme.js"></script>
 <script defer src="js/script.js"></script>
