@@ -200,7 +200,7 @@ test("full flow: self signup with track, locked lessons, grant, enroll, upload, 
   assert.equal(r.status, 401);
 });
 
-test("admin signup fails closed without secret; configured admin email is admin in DB", async () => {
+test("no auto-promotion by owner email; existing DB admin kept; password change revokes sessions", async () => {
   // secret not configured in Cloudflare yet -> admin email cannot register at all
   const env = makeEnv();
   delete env.ADMIN_SIGNUP_CODE;
@@ -209,8 +209,7 @@ test("admin signup fails closed without secret; configured admin email is admin 
       adminCode: "anything-anything-anything" }), env);
   assert.equal(r.status, 403);
 
-  // بأمر المالك: حساب بريد الإدارة المضبوط في ADMIN_EMAILS يُرقّى إدارة
-  // معتمدة في القاعدة حتى لو أُنشئ طالبًا قبل ضبط الدور
+  // حساب طالب ببريد المالك لا يُرقّى عند الدخول ولا في القاعدة (P0)
   const env2 = makeEnv();
   r = await worker.fetch(post("/api/auth/signup",
     { firstName: "طالب", lastName: "عادي", email: "s@b.com", password: "NoorLearn9", terms: true, trackId: "arabic" }), env2);
@@ -219,36 +218,83 @@ test("admin signup fails closed without secret; configured admin email is admin 
   r = await worker.fetch(post("/api/auth/login",
     { email: "info@alwarithtech.com", password: "NoorLearn9" }), env2);
   assert.equal(r.status, 200);
-  const promoted = (await r.json()).user;
-  assert.equal(promoted.role, "admin");
-  assert.equal(promoted.status, "approved");
+  const notPromoted = (await r.json()).user;
+  assert.equal(notPromoted.role, "student");
+  assert.equal(notPromoted.status, "pending");
   assert.equal(env2._db.prepare(
-    "SELECT role FROM users WHERE email='info@alwarithtech.com'").get().role, "admin");
+    "SELECT role FROM users WHERE email='info@alwarithtech.com'").get().role, "student");
 
-  // بريدا المالك مثبّتان في الكود: الترقية تعمل حتى لو ADMIN_EMAILS غير
-  // مضبوطة في إعدادات الـWorker الحي (سبب بقاء info طالبًا 2026-12-22)
+  // أول مدير عام بالرمز السري فقط؛ وبعده يُغلق التسجيل الذاتي للإدارة
+  // ولو بالرمز الصحيح، والحساب القائم في القاعدة يبقى admin كما هو
   const env3 = makeEnv();
-  delete env3.ADMIN_EMAILS;
+  delete env3.ADMIN_EMAILS; // بريدا المالك مثبّتان في الكود لحماية التسجيل
   r = await worker.fetch(post("/api/auth/signup",
-    { firstName: "إدارة", lastName: "نور", email: "a@b.com", password: "NoorAdmin9", terms: true, trackId: "english" }), env3);
+    { firstName: "إدارة", lastName: "نور", email: "admin@alwarithtech.com", password: "NoorAdmin9",
+      terms: true, adminCode: "test-admin-secret-code-123" }), env3);
   assert.equal(r.status, 201);
-  env3._db.prepare("UPDATE users SET email='admin@alwarithtech.com', status='pending'").run();
-  r = await worker.fetch(post("/api/auth/login",
-    { email: "admin@alwarithtech.com", password: "NoorAdmin9" }), env3);
-  assert.equal(r.status, 200);
   const login3 = await r.json();
   assert.equal(login3.user.role, "admin");
-  // تغيير كلمة المرور ذاتيًا بالحالية الصحيحة فقط
+  r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "ثانٍ", lastName: "منتحل", email: "info@alwarithtech.com", password: "NoorAdmin9",
+      terms: true, adminCode: "test-admin-secret-code-123" }), env3);
+  assert.equal(r.status, 403); // مدير معتمد موجود: لا تسجيل إدارة ذاتيًا
+  assert.equal(env3._db.prepare(
+    "SELECT COUNT(*) n FROM users WHERE email='info@alwarithtech.com'").get().n, 0);
+  // مدير قائم ينشئ حساب المالك الثاني بقراره، ويدخل admin كما في القاعدة
+  r = await worker.fetch(post("/api/admin/staff",
+    { firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com",
+      password: "NoorAdmin9", role: "admin" }, login3.token), env3);
+  assert.equal(r.status, 201);
+  r = await worker.fetch(post("/api/auth/login",
+    { email: "info@alwarithtech.com", password: "NoorAdmin9" }), env3);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).user.role, "admin");
+  // تغيير كلمة المرور ذاتيًا بالحالية الصحيحة فقط، ويلغي كل الجلسات
   r = await worker.fetch(post("/api/auth/change-password",
     { currentPassword: "wrong-pass1", password: "admin1234" }, login3.token), env3);
   assert.equal(r.status, 401);
   r = await worker.fetch(post("/api/auth/change-password",
     { currentPassword: "NoorAdmin9", password: "admin1234" }, login3.token), env3);
   assert.equal(r.status, 200);
+  assert.equal((await r.json()).sessionsRevoked, true);
+  r = await worker.fetch(req("/api/auth/me",
+    { headers: { Authorization: "Bearer " + login3.token } }), env3);
+  assert.equal(r.status, 401); // الجلسة الحالية نفسها أُلغيت
   r = await worker.fetch(post("/api/auth/login",
     { email: "admin@alwarithtech.com", password: "admin1234" }), env3);
   assert.equal(r.status, 200);
   assert.equal((await r.json()).user.role, "admin");
+});
+
+test("login rate limit: 5 failures lock 15 minutes, success clears counter", async () => {
+  const env = makeEnv();
+  let r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "طالب", lastName: "حد", email: "limit@b.com", password: "NoorLearn9",
+      terms: true, trackId: "english" }), env);
+  assert.equal(r.status, 201);
+  const wrong = () => worker.fetch(post("/api/auth/login",
+    { email: "limit@b.com", password: "WrongPass9" }), env);
+  const right = () => worker.fetch(post("/api/auth/login",
+    { email: "limit@b.com", password: "NoorLearn9" }), env);
+  // 4 فاشلة ثم دخول صحيح يصفّر العدّاد فلا يقفل بعد 4 أخرى
+  for (let i = 0; i < 4; i++) { r = await wrong(); assert.equal(r.status, 401); }
+  r = await right(); assert.equal(r.status, 200);
+  for (let i = 0; i < 4; i++) { r = await wrong(); assert.equal(r.status, 401); }
+  r = await right(); assert.equal(r.status, 200);
+  // 5 فاشلة تقفل: حتى كلمة المرور الصحيحة تُرفض 429 مع Retry-After
+  for (let i = 0; i < 5; i++) { r = await wrong(); assert.equal(r.status, 401); }
+  r = await right();
+  assert.equal(r.status, 429);
+  assert.ok(Number(r.headers.get("Retry-After")) > 0);
+  assert.ok((await r.json()).retryAfterSeconds > 0);
+  // حساب آخر من نفس الشبكة لا يُقفل بعدّاد هذا البريد
+  r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "طالب", lastName: "آخر", email: "other@b.com", password: "NoorLearn9",
+      terms: true, trackId: "english" }), env);
+  assert.equal(r.status, 201);
+  r = await worker.fetch(post("/api/auth/login",
+    { email: "other@b.com", password: "NoorLearn9" }), env);
+  assert.equal(r.status, 200);
 });
 
 test("google admin login: fail-closed unconfigured; verified admin email links via Firebase token", async () => {
@@ -681,10 +727,25 @@ test("staff accounts, roles, invites, lesson edit/hide/cover", async () => {
   const teacher = (await r.json()).token;
   r = await worker.fetch(req("/api/admin/staff", { headers: { Authorization: "Bearer " + teacher } }), env);
   assert.equal(r.status, 403);
-  // دعوة مسجل لمرة واحدة
+  // دعوة مسجل مربوطة ببريده: بلا بريد تُرفض، وببريد المالك تُرفض إنشاءً
+  // وقبولًا، وببريد غير المقصود تُرفض دون أن تُستهلك
   r = await worker.fetch(post("/api/admin/staff/invite", { role: "registrar" }, admin), env);
+  assert.equal(r.status, 400);
+  r = await worker.fetch(post("/api/admin/staff/invite",
+    { role: "admin", email: "admin@alwarithtech.com" }, admin), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(post("/api/admin/staff/invite",
+    { role: "registrar", email: "reg@b.com" }, admin), env);
   assert.equal(r.status, 201);
   const inv = (await r.json()).token;
+  r = await worker.fetch(post("/api/auth/invite/accept",
+    { token: inv, name: "منتحل", username: "admin@alwarithtech.com", password: "RegNoor99" }), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(post("/api/auth/invite/accept",
+    { token: inv, name: "غيره", username: "someone@b.com", password: "RegNoor99" }), env);
+  assert.equal(r.status, 403);
+  assert.equal(env._db.prepare(
+    "SELECT COUNT(*) n FROM users WHERE email IN ('admin@alwarithtech.com','someone@b.com')").get().n, 0);
   r = await worker.fetch(post("/api/auth/invite/accept",
     { token: inv, name: "مسجل نور", username: "reg@b.com", password: "RegNoor99" }), env);
   assert.equal(r.status, 201);

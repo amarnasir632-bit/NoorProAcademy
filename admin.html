@@ -169,7 +169,8 @@
         </form>
         <form id="inviteForm" novalidate>
           <h3>إنشاء رابط دعوة</h3>
-          <p class="tab-help">اختر الدور وأنشئ رابطاً ترسله للشخص، وهو يدخل اسمه واسم المستخدم وكلمة المرور بنفسه. الرابط صالح 48 ساعة ولمرة واحدة.</p>
+          <p class="tab-help">اكتب بريد الشخص المدعو واختر دوره، ثم أنشئ رابطاً ترسله له. الدعوة مربوطة بهذا البريد وحده ولا تُقبل بغيره، وهو يدخل اسمه وكلمة المرور بنفسه. الرابط صالح 48 ساعة ولمرة واحدة.</p>
+          <div class="input-group"><label>بريد الشخص المدعو</label><input type="email" id="invEmail" placeholder="example@email.com" autocomplete="email" required></div>
           <div class="input-group"><label>الدور</label>
             <input type="hidden" id="invRole" value="teacher">
             <div class="role-picker" data-role-picker="invRole" role="radiogroup" aria-label="الدور">
@@ -643,7 +644,7 @@ $("inviteForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
     const res = await api("/api/admin/staff/invite", { method: "POST",
-      body: JSON.stringify({ role: $("invRole").value }) });
+      body: JSON.stringify({ role: $("invRole").value, email: $("invEmail").value.trim() }) });
     const link = location.origin + location.pathname.replace(/admin\.html$/, "") +
       "invite.html?token=" + encodeURIComponent(res.token);
     $("inviteLink").value = link;
@@ -651,7 +652,7 @@ $("inviteForm").addEventListener("submit", async (e) => {
     $("inviteLink").select();
     try { await navigator.clipboard.writeText(link); } catch (_) {}
     $("inviteStatus").className = "form-status show success";
-    $("inviteStatus").textContent = "أُنشئ الرابط واتنسخ. صالح 48 ساعة ولمرة واحدة.";
+    $("inviteStatus").textContent = "أُنشئ الرابط واتنسخ. مربوط ببريد " + (res.email || "") + "، صالح 48 ساعة ولمرة واحدة.";
   } catch (err) {
     $("inviteStatus").className = "form-status show error";
     $("inviteStatus").textContent = err.message || "تعذر إنشاء رابط الدعوة.";

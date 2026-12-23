@@ -52,10 +52,10 @@ function corsHeaders(env, req) {
     "Vary": "Origin",
   };
 }
-const json = (env, req, data, status = 200) =>
+const json = (env, req, data, status = 200, extraHeaders = {}) =>
   new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders(env, req) },
+    headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders(env, req), ...extraHeaders },
   });
 const fail = (env, req, status, message) => json(env, req, { error: message }, status);
 
@@ -120,7 +120,16 @@ function ensureSchema(env) {
         "ALTER TABLE videos ADD COLUMN cover_key TEXT",
         `CREATE TABLE IF NOT EXISTS staff_invites (
            token_hash TEXT PRIMARY KEY, role TEXT NOT NULL, created_by TEXT,
-           expires_at INTEGER NOT NULL, used_at INTEGER, created_at INTEGER NOT NULL)`,
+           email TEXT, expires_at INTEGER NOT NULL, used_at INTEGER, created_at INTEGER NOT NULL)`,
+        // دعوات قديمة بلا بريد مربوط تبقى email=NULL وتُرفض عند القبول
+        // (fail-closed)؛ الإدارة تصدر رابطًا جديدًا مربوطًا بالبريد المقصود.
+        "ALTER TABLE staff_invites ADD COLUMN email TEXT",
+        // عدّادات محاولات الدخول/رمز الإدارة/الدعوة: مفاتيح مُجزّأة فقط،
+        // لا بريد ولا عنوان شبكة خام في القاعدة.
+        `CREATE TABLE IF NOT EXISTS auth_attempts (
+           key_hash TEXT PRIMARY KEY, failures INTEGER NOT NULL,
+           window_started_at INTEGER NOT NULL, locked_until INTEGER NOT NULL DEFAULT 0,
+           updated_at INTEGER NOT NULL)`,
       ]) {
         try { await env.DB.prepare(ddl).run(); }
         catch (e) { if (!/duplicate column|already exists/i.test(String(e && e.message || e))) throw e; }
@@ -133,14 +142,13 @@ function ensureSchema(env) {
           `INSERT OR IGNORE INTO access_grants(user_id,track_id,granted_by,granted_at)
            SELECT id,?,NULL,? FROM users WHERE role='student' AND COALESCE(status,'approved')='approved'`)
           .bind(t.id, now()).run();
-      // بأمر المالك 2026-12-22: بريد الإدارة المضبوط في ADMIN_EMAILS
-      // (info@alwarithtech.com) حساب إدارة معتمد في القاعدة نفسها، حتى لو
-      // أُنشئ الحساب قبل ضبط الدور. القائمة من إعدادات الخادم لا من المستخدم.
-      for (const email of adminEmails(env))
-        await env.DB.prepare(
-          `UPDATE users SET role='admin', status='approved'
-           WHERE lower(email)=? AND (role<>'admin' OR COALESCE(status,'approved')<>'approved')`)
-          .bind(email).run();
+      // لا ترقية تلقائية بالبريد أبدًا (إصلاح P0 2026-12-23): دور أي حساب
+      // كما هو في القاعدة بقرار إدارة سابقة؛ حسابا info@/admin@ إن كانا
+      // admin أصلًا يبقيان كما هما، وحساب طالب بأحدهما لا يُرقّى هنا ولا
+      // عند الدخول. الترقية بقرار مدير قائم (إنشاء/تغيير دور) أو بريد
+      // Google موثّق فقط.
+      await env.DB.prepare("DELETE FROM auth_attempts WHERE updated_at<?")
+        .bind(now() - 86400).run();
     })().catch((e) => { schemaReadyByDb.delete(env.DB); throw e; });
     schemaReadyByDb.set(env.DB, schemaReady);
   }
@@ -192,10 +200,10 @@ async function chosenTracks(env, user) {
 // بصمة العميل: عنوان الشبكة + متصفح الجهاز. رابط البث مربوط بها، فإذا
 // شُورك الرابط لجهاز/شبكة أخرى لا يعمل. shortcut: طالبان خلف نفس الشبكة
 // وبنفس المتصفح قد يتطابقان؛ التشفير الكامل لاحقًا يغلق هذه الثغرة.
+const clientIp = (req) => req.headers.get("CF-Connecting-IP") ||
+  (req.headers.get("X-Forwarded-For") || "").split(",")[0].trim();
 async function clientHash(req) {
-  const ip = req.headers.get("CF-Connecting-IP") ||
-    (req.headers.get("X-Forwarded-For") || "").split(",")[0].trim();
-  return sha256(ip + "|" + (req.headers.get("User-Agent") || ""));
+  return sha256(clientIp(req) + "|" + (req.headers.get("User-Agent") || ""));
 }
 // مفتاح الجهاز لحد الجلسات: معرّف جهاز ثابت من المتصفح إن وُجد، وإلا البصمة.
 // إعادة الدخول من نفس الجهاز تستبدل جلسته القديمة ولا تُحسب جهازًا جديدًا.
@@ -252,24 +260,67 @@ async function newSession(env, userId, req, deviceId, role) {
 }
 const SESSION_LIMIT_MSG =
   "حسابك مسجّل الدخول على ثلاثة أجهزة بالفعل. سجّل الخروج من أحد الأجهزة ثم حاول مرة أخرى، أو تواصل مع إدارة الأكاديمية.";
-// بريدا إدارة المالك مثبّتان في الكود نفسه (2026-12-22): متغير ADMIN_EMAILS
-// في إعدادات الـWorker الحي لم يكن مضبوطًا، فبقي info طالبًا رغم الترقية.
-// الترقية لا تتم إلا لحساب موجود يدخل بكلمة مروره الصحيحة، والتسجيل بهذين
-// البريدين ما يزال يتطلب ADMIN_SIGNUP_CODE، فلا ثغرة انتحال.
+// بريدا إدارة المالك مثبّتان في الكود نفسه حتى لو غاب ADMIN_EMAILS من
+// إعدادات الـWorker الحي. البريد وحده لا يمنح أي دور: القائمة تُستعمل فقط
+// لحماية تسجيل أول مدير عام (برمز سري، ولا مدير معتمد في القاعدة بعد)،
+// ولدخول Google ببريد موثّق، ولمنع قبول دعوة فريق ببريد المالك. من صار
+// admin في القاعدة بقرار إدارة يبقى admin، وغيره لا يُرقّى تلقائيًا أبدًا.
 const OWNER_ADMIN_EMAILS = ["info@alwarithtech.com", "admin@alwarithtech.com"];
 const adminEmails = (env) => [...new Set([...OWNER_ADMIN_EMAILS,
   ...(env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)])];
 const isAdminEmail = (env, email) => adminEmails(env).includes(email);
 
-// Admin role is NEVER granted by email alone: registering with an admin email
-// also requires the ADMIN_SIGNUP_CODE Worker secret (set in Cloudflare, never
-// in this repo). Fail closed when the secret is missing or too short, so the
-// admin email cannot be squatted before the secret is configured.
+// Admin role is NEVER granted by email alone. The secret code only
+// bootstraps the FIRST approved admin (no approved admin in DB yet);
+// afterwards admin accounts are created by an existing admin. Fail closed
+// when the secret is missing or too short.
 async function validAdminCode(env, code) {
   const secret = String(env.ADMIN_SIGNUP_CODE || "");
   if (secret.length < 16 || !code) return false;
   return timingSafeEqual(await sha256(String(code)), await sha256(secret));
 }
+
+// ---- حد محاولات المصادقة (دخول/رمز إدارة/دعوة) ----
+// نافذة 15 دقيقة وقفل 15 دقيقة، بعدّادات ذرّية في D1 بمفاتيح مُجزّأة.
+// shortcut: عدّاد في D1 لا في KV/Rate Limiting binding؛ كافٍ لحجم الأكاديمية،
+// والترقية لـbinding مخصصة إن كبرت المحاولات أو صار القفل يزعج شبكة مشتركة.
+const AUTH_WINDOW_SECONDS = 900;
+const AUTH_LOCK_SECONDS = 900;
+const attemptKey = (scope, id) => sha256(scope + ":" + id);
+async function lockedFor(env, keys) {
+  if (!keys.length) return 0;
+  const row = await env.DB.prepare(
+    `SELECT MAX(locked_until) AS locked_until FROM auth_attempts
+     WHERE key_hash IN (${keys.map(() => "?").join(",")})`).bind(...keys).first();
+  return row && row.locked_until > now() ? row.locked_until - now() : 0;
+}
+async function recordAuthFailure(env, entries) {
+  const t = now(), cutoff = t - AUTH_WINDOW_SECONDS;
+  for (const { key, max } of entries)
+    await env.DB.prepare(
+      `INSERT INTO auth_attempts(key_hash,failures,window_started_at,locked_until,updated_at)
+       VALUES(?,1,?,0,?)
+       ON CONFLICT(key_hash) DO UPDATE SET
+         failures=CASE WHEN auth_attempts.window_started_at<=? THEN 1
+                       ELSE auth_attempts.failures+1 END,
+         window_started_at=CASE WHEN auth_attempts.window_started_at<=? THEN ?
+                                ELSE auth_attempts.window_started_at END,
+         locked_until=CASE WHEN (CASE WHEN auth_attempts.window_started_at<=? THEN 1
+                                      ELSE auth_attempts.failures+1 END)>=? THEN ?
+                           ELSE auth_attempts.locked_until END,
+         updated_at=?`)
+      .bind(key, t, t, cutoff, cutoff, t, cutoff, max, t + AUTH_LOCK_SECONDS, t).run();
+}
+async function clearAuthAttempts(env, keys) {
+  if (!keys.length) return;
+  await env.DB.prepare(
+    `DELETE FROM auth_attempts WHERE key_hash IN (${keys.map(() => "?").join(",")})`)
+    .bind(...keys).run();
+}
+const tooManyAttempts = (env, req, retryAfter) => json(env, req, {
+  error: `محاولات كثيرة غير ناجحة. حاول مرة أخرى بعد ${Math.ceil(retryAfter / 60)} دقيقة.`,
+  retryAfterSeconds: retryAfter,
+}, 429, { "Retry-After": String(retryAfter) });
 
 async function signup(env, req) {
   const b = await body(req);
@@ -291,8 +342,24 @@ async function signup(env, req) {
   const exists = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
   if (exists) return fail(env, req, 409, "تعذر إنشاء الحساب بهذا البريد. إن كان لديك حساب سجّل دخولك، أو جرّب بريدًا آخر.");
   const adminEmail = isAdminEmail(env, email);
-  if (adminEmail && !(await validAdminCode(env, b.adminCode)))
-    return fail(env, req, 403, "تسجيل حساب الإدارة يتطلب رمز الإدارة السري الصحيح.");
+  if (adminEmail) {
+    // أول مدير عام فقط: ما دام في القاعدة مدير معتمد (حسابا المالك
+    // الحاليان مثلًا) فلا تسجيل إدارة ذاتيًا ولو بالرمز السري؛ حساب إدارة
+    // جديد ينشئه مدير قائم بقراره من لوحة الحسابات.
+    const admins = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM users WHERE role='admin' AND COALESCE(status,'approved')='approved'")
+      .first();
+    if (admins && admins.n > 0)
+      return fail(env, req, 403, "حساب الإدارة لا يُسجَّل ذاتيًا. ينشئه مدير عام قائم من لوحة الحسابات.");
+    const codeKey = await attemptKey("signup-admin", email + "|" + (clientIp(req) || "unknown"));
+    const retry = await lockedFor(env, [codeKey]);
+    if (retry) return tooManyAttempts(env, req, retry);
+    if (!(await validAdminCode(env, b.adminCode))) {
+      await recordAuthFailure(env, [{ key: codeKey, max: 5 }]);
+      return fail(env, req, 403, "تسجيل حساب الإدارة يتطلب رمز الإدارة السري الصحيح.");
+    }
+    await clearAuthAttempts(env, [codeKey]);
+  }
   const { hash, salt } = await hashPassword(password);
   const id = uid();
   const role = adminEmail ? "admin" : "student";
@@ -321,21 +388,29 @@ async function login(env, req) {
   const b = await body(req);
   const email = String(b.email || "").trim().toLowerCase();
   const password = String(b.password || "");
+  // حد المحاولات: 5 فاشلة/15دقيقة لنفس البريد+الشبكة، 20 للبريد من أي
+  // شبكة (تخمين موزع)، 50 للشبكة الواحدة (حشو حسابات)؛ القفل 15 دقيقة
+  // ولا يمتد بمحاولات أثناءه. الدخول الصحيح يصفّر عدّادي البريد.
+  const ip = clientIp(req) || "unknown";
+  const emailIpKey = await attemptKey("login-email-ip", email + "|" + ip);
+  const emailKey = await attemptKey("login-email", email);
+  const ipKey = await attemptKey("login-ip", ip);
+  const retry = await lockedFor(env, [emailIpKey, emailKey, ipKey]);
+  if (retry) return tooManyAttempts(env, req, retry);
+  const failures = [
+    { key: emailIpKey, max: 5 }, { key: emailKey, max: 20 }, { key: ipKey, max: 50 }];
   const u = await env.DB.prepare("SELECT * FROM users WHERE email=?").bind(email).first();
   if (!u) { await hashPassword(password, b64(new Uint8Array(16).buffer));
+    await recordAuthFailure(env, failures);
     return fail(env, req, 401, "البريد الإلكتروني أو كلمة المرور غير صحيحة."); }
   const { hash } = await hashPassword(password, u.password_salt);
-  if (!timingSafeEqual(hash, u.password_hash))
+  if (!timingSafeEqual(hash, u.password_hash)) {
+    await recordAuthFailure(env, failures);
     return fail(env, req, 401, "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
-  // بأمر المالك 2026-12-22: بريد الإدارة المضبوط في ADMIN_EMAILS
-  // (info@alwarithtech.com) إدارة معتمدة؛ يُرقّى في القاعدة عند دخوله
-  // بكلمة مروره الصحيحة حتى لو أُنشئ الحساب طالبًا قبل ضبط الدور.
-  if (isAdminEmail(env, email) &&
-      (u.role !== "admin" || (u.status || "approved") !== "approved")) {
-    await env.DB.prepare(
-      "UPDATE users SET role='admin', status='approved' WHERE id=?").bind(u.id).run();
-    u.role = "admin"; u.status = "approved";
   }
+  await clearAuthAttempts(env, [emailIpKey, emailKey]);
+  // الدخول لا يرقّي أي حساب أبدًا: الدور والحالة كما في القاعدة. حساب
+  // المالك إن كان admin أصلًا يدخل إدارة كالمعتاد دون أي تغيير.
   if ((u.status || "approved") === "rejected")
     return json(env, req, {
       error: "لم تتم الموافقة على حسابك. تواصل مع إدارة الأكاديمية.",
@@ -566,12 +641,25 @@ async function createStaffInvite(env, req) {
   if (error) return error;
   const b = await body(req);
   const role = String(b.role || "");
+  const email = String(b.email || "").trim().toLowerCase();
   if (!STAFF_ROLES.includes(role)) return fail(env, req, 400, "اختر دورًا صحيحًا.");
+  // الدعوة مربوطة ببريد الشخص المقصود بقرار المدير: حامل الرابط لا يقدر
+  // يقبلها ببريد آخر (وبالأخص بريد المالك فيصير مديرًا عامًا).
+  if (!validEmail(email))
+    return fail(env, req, 400, "اكتب بريد الشخص المدعو؛ الدعوة مربوطة به ولا تُقبل بغيره.");
+  if (isAdminEmail(env, email))
+    return fail(env, req, 403, "بريد الإدارة لا يُدعى برابط. أنشئ حسابه يدويًا من لوحة الحسابات إن قررت ذلك.");
+  const exists = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
+  if (exists) return fail(env, req, 409, "يوجد حساب بهذا البريد بالفعل.");
+  // رابط جديد لنفس البريد يلغي أي دعوة سابقة غير مستعملة له
+  await env.DB.prepare(
+    "UPDATE staff_invites SET used_at=? WHERE email=? AND used_at IS NULL")
+    .bind(now(), email).run();
   const token = hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
   await env.DB.prepare(
-    "INSERT INTO staff_invites(token_hash,role,created_by,expires_at,created_at) VALUES(?,?,?,?,?)")
-    .bind(await sha256(token), role, admin.id, now() + 48 * 3600, now()).run();
-  return json(env, req, { ok: true, token, expiresInHours: 48 }, 201);
+    "INSERT INTO staff_invites(token_hash,role,created_by,email,expires_at,created_at) VALUES(?,?,?,?,?,?)")
+    .bind(await sha256(token), role, admin.id, email, now() + 48 * 3600, now()).run();
+  return json(env, req, { ok: true, token, email, role, expiresInHours: 48 }, 201);
 }
 async function acceptStaffInvite(env, req) {
   const b = await body(req);
@@ -584,10 +672,29 @@ async function acceptStaffInvite(env, req) {
     return fail(env, req, 400, "يرجى إدخال اسم صحيح.");
   if (!validEmail(email)) return fail(env, req, 400, "يرجى إدخال بريد إلكتروني صحيح.");
   if (!validPassword(password)) return fail(env, req, 400, PASSWORD_MSG);
+  // بريد المالك لا يُقبل بدعوة أبدًا ولو صحّ الرابط: حسابه بقرار مدير
+  // قائم يدويًا أو ببريد Google موثّق، لا بحامل رابط.
+  if (isAdminEmail(env, email))
+    return fail(env, req, 403, "بريد الإدارة لا يُقبل برابط دعوة. راجع المدير العام.");
+  const tokenHash = token ? await sha256(token) : "";
+  const inviteKey = await attemptKey("invite-accept", tokenHash || (clientIp(req) || "unknown"));
+  const retry = await lockedFor(env, [inviteKey]);
+  if (retry) return tooManyAttempts(env, req, retry);
   const invite = token && await env.DB.prepare(
     "SELECT * FROM staff_invites WHERE token_hash=? AND used_at IS NULL AND expires_at>?")
-    .bind(await sha256(token), now()).first();
-  if (!invite) return fail(env, req, 400, "رابط الدعوة غير صالح أو منتهٍ أو مستعمل. اطلب رابطًا جديدًا من المدير العام.");
+    .bind(tokenHash, now()).first();
+  if (!invite) {
+    await recordAuthFailure(env, [{ key: inviteKey, max: 10 }]);
+    return fail(env, req, 400, "رابط الدعوة غير صالح أو منتهٍ أو مستعمل. اطلب رابطًا جديدًا من المدير العام.");
+  }
+  if (!invite.email || invite.email !== email) {
+    // دعوة قديمة غير مربوطة، أو بريد غير البريد الذي قررته الإدارة:
+    // تُرفض ولا تُستهلك (غلطة كتابة لا تحرق الرابط)، والمحاولات محدودة.
+    await recordAuthFailure(env, [{ key: inviteKey, max: 10 }]);
+    return fail(env, req, 403, invite.email
+      ? "هذه الدعوة مربوطة ببريد آخر حددته الإدارة. أدخل البريد نفسه الذي دُعيت به."
+      : "رابط الدعوة هذا قديم وغير مربوط ببريد. اطلب رابطًا جديدًا من المدير العام.");
+  }
   const exists = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
   if (exists) return fail(env, req, 409, "يوجد حساب بهذا البريد بالفعل. سجّل دخولك به.");
   const { hash, salt } = await hashPassword(password);
@@ -596,6 +703,7 @@ async function acceptStaffInvite(env, req) {
     .bind(uid(), parts[0], parts.slice(1).join(" ") || parts[0], email, hash, salt, invite.role, now()).run();
   await env.DB.prepare("UPDATE staff_invites SET used_at=? WHERE token_hash=?")
     .bind(now(), invite.token_hash).run();
+  await clearAuthAttempts(env, [inviteKey]);
   return json(env, req, { ok: true, message: "أُنشئ حسابك. سجّل دخولك الآن." }, 201);
 }
 
@@ -1159,7 +1267,16 @@ export default {
         const fresh = await hashPassword(password);
         await env.DB.prepare("UPDATE users SET password_hash=?,password_salt=? WHERE id=?")
           .bind(fresh.hash, fresh.salt, user.id).run();
-        return json(env, req, { ok: true, message: "تم تغيير كلمة المرور." });
+        // تغيير كلمة المرور يلغي كل الجلسات بما فيها الحالية وروابط البث:
+        // جلسة مسروقة لا تبقى حية بعد أن يغيّر صاحبها كلمته. يدخل من جديد.
+        await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(user.id).run();
+        await env.DB.prepare("DELETE FROM stream_tokens WHERE user_id=?").bind(user.id).run();
+        await clearAuthAttempts(env, [
+          await attemptKey("login-email", user.email),
+          await attemptKey("login-email-ip", user.email + "|" + (clientIp(req) || "unknown")),
+        ]);
+        return json(env, req, { ok: true, sessionsRevoked: true,
+          message: "تم تغيير كلمة المرور وأُلغيت كل الجلسات. سجّل دخولك من جديد." });
       }
       if ((user.status || "approved") === "rejected")
         return json(env, req, {

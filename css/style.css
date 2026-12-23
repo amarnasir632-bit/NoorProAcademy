@@ -1401,3 +1401,6 @@ header{background:#12312c;backdrop-filter:none}
 .page-login .login-dock{background:#eef6f3}
 
 .page-login .auth-btn{background:#128a76!important;color:#fff!important;opacity:1!important;transform:none!important}
+
+/* طلب الأكاديمية 2026-12-23: التصميم القديم بدون glass نهائيًا */
+*,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}

@@ -73,5 +73,12 @@ CREATE INDEX IF NOT EXISTS idx_access_audit_user ON access_audit(user_id, create
 
 CREATE TABLE IF NOT EXISTS staff_invites (
   token_hash TEXT PRIMARY KEY, role TEXT NOT NULL, created_by TEXT,
-  expires_at INTEGER NOT NULL, used_at INTEGER, created_at INTEGER NOT NULL
+  email TEXT, expires_at INTEGER NOT NULL, used_at INTEGER, created_at INTEGER NOT NULL
+);
+
+-- عدّادات حد محاولات المصادقة (مفاتيح مُجزّأة، بلا بريد/شبكة خام)
+CREATE TABLE IF NOT EXISTS auth_attempts (
+  key_hash TEXT PRIMARY KEY, failures INTEGER NOT NULL,
+  window_started_at INTEGER NOT NULL, locked_until INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
 );
