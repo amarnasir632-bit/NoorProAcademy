@@ -14,6 +14,7 @@ const STREAM_TOKEN_MINUTES = 10;
 const MAX_DEVICE_SESSIONS = 3; // ثلاثة أجهزة لكل حساب طالب أو إدارة، والرابع يُرفض
 const MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024; // 2GB ceiling; R2 multipart handles it in parts
 const VIDEO_TYPES = { "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov" };
+const EXT_VIDEO_TYPES = { mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime" };
 
 const enc = new TextEncoder();
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
@@ -55,11 +56,15 @@ function corsHeaders(env, req) {
 const json = (env, req, data, status = 200, extraHeaders = {}) =>
   new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders(env, req), ...extraHeaders },
+    headers: { "Content-Type": "application/json; charset=utf-8",
+      "X-Content-Type-Options": "nosniff", ...corsHeaders(env, req), ...extraHeaders },
   });
 const fail = (env, req, status, message) => json(env, req, { error: message }, status);
 
 async function body(req) {
+  // أجسام JSON هنا صغيرة دائمًا (رفع الملفات مسارات منفصلة): حدّ يمنع
+  // استنزاف الذاكرة بجسم ضخم قبل التحليل.
+  if (Number(req.headers.get("Content-Length") || 0) > 65536) return {};
   try { return await req.json(); } catch { return {}; }
 }
 const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e || "");
@@ -77,6 +82,33 @@ function validPassword(pw) {
   if (/^(.)\1+$/.test(pw)) return false;
   const kinds = [/\p{L}/u, /\d/, /[^\p{L}\d\s]/u].filter((r) => r.test(pw)).length;
   return kinds >= 2 || pw.length >= 14;
+}
+
+// رقم الطالب: NOR + سنة التسجيل (رقمان) + شهره + 4 أرقام عشوائية فريدة،
+// مثال NOR26128473. السنة/الشهر بتوقيت السودان (UTC+2).
+function makeStudentNumber(createdAt) {
+  const d = new Date((createdAt + 2 * 3600) * 1000);
+  const yy = String(d.getUTCFullYear() % 100).padStart(2, "0");
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const rand = String(crypto.getRandomValues(new Uint16Array(1))[0] % 9000 + 1000);
+  return `NOR${yy}${mm}${rand}`;
+}
+async function assignStudentNumber(env, userId, createdAt) {
+  for (let i = 0; i < 30; i++) {
+    const num = makeStudentNumber(createdAt);
+    try {
+      const res = await env.DB.prepare(
+        "UPDATE users SET student_number=? WHERE id=? AND student_number IS NULL")
+        .bind(num, userId).run();
+      const row = await env.DB.prepare(
+        "SELECT student_number FROM users WHERE id=?").bind(userId).first();
+      if (row && row.student_number) return row.student_number;
+      if (res) return num;
+    } catch (e) {
+      if (!/unique|constraint/i.test(String(e && e.message || e))) throw e;
+    }
+  }
+  return null;
 }
 
 // Existing D1 databases predate approval/Google linking. Add columns lazily
@@ -130,6 +162,22 @@ function ensureSchema(env) {
            key_hash TEXT PRIMARY KEY, failures INTEGER NOT NULL,
            window_started_at INTEGER NOT NULL, locked_until INTEGER NOT NULL DEFAULT 0,
            updated_at INTEGER NOT NULL)`,
+        // علامات ترحيل دائمة: منح ما قبل الإسناد يحدث مرة واحدة فقط،
+        // لا مع كل isolate جديد (كان يعيد منح مسارات لم تُمنح أصلًا
+        // لطالب مُنح جزئيًا وصارت حالته approved).
+        `CREATE TABLE IF NOT EXISTS schema_meta (
+           key TEXT PRIMARY KEY, value TEXT, created_at INTEGER NOT NULL)`,
+        "ALTER TABLE users ADD COLUMN student_number TEXT",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_student_number ON users(student_number) WHERE student_number IS NOT NULL",
+        `CREATE TABLE IF NOT EXISTS audit_log (
+           id TEXT PRIMARY KEY, actor_id TEXT, action TEXT NOT NULL,
+           target_type TEXT, target_id TEXT, detail TEXT,
+           created_at INTEGER NOT NULL)`,
+        "CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at)",
+        `CREATE TABLE IF NOT EXISTS teacher_tracks (
+           user_id TEXT NOT NULL REFERENCES users(id), track_id TEXT NOT NULL,
+           granted_by TEXT, created_at INTEGER NOT NULL,
+           PRIMARY KEY (user_id, track_id))`,
       ]) {
         try { await env.DB.prepare(ddl).run(); }
         catch (e) { if (!/duplicate column|already exists/i.test(String(e && e.message || e))) throw e; }
@@ -137,11 +185,29 @@ function ensureSchema(env) {
       // مبدأ الإسناد: المعتمدون قبل هذا التغيير يبقون ممنوحين لكل المسارات،
       // والمعلّقون بلا أهلية. INSERT OR IGNORE يجعلها آمنة عند التكرار ولا
       // يعيد منح من سُحبت أهليته (الصف موجود وrevoked_at مضبوط).
-      for (const t of TRACKS)
+      const backfillMark = await env.DB.prepare(
+        "SELECT key FROM schema_meta WHERE key='access_grants_backfill_v1'").first();
+      if (!backfillMark) {
+        // قاعدة حية فيها منح قائم أصلًا: الترحيل حدث في الماضي، فلا
+        // نعيد المنح الآن (قد يمنح مسارات لم تقصدها الإدارة) ونكتفي
+        // بوضع العلامة. قاعدة قديمة بلا أي منح: منح مرة واحدة ثم علامة.
+        const existing = await env.DB.prepare(
+          "SELECT COUNT(*) AS n FROM access_grants").first();
+        if (!existing || !existing.n)
+          for (const t of TRACKS)
+            await env.DB.prepare(
+              `INSERT OR IGNORE INTO access_grants(user_id,track_id,granted_by,granted_at)
+               SELECT id,?,NULL,? FROM users WHERE role='student' AND COALESCE(status,'approved')='approved'`)
+              .bind(t.id, now()).run();
         await env.DB.prepare(
-          `INSERT OR IGNORE INTO access_grants(user_id,track_id,granted_by,granted_at)
-           SELECT id,?,NULL,? FROM users WHERE role='student' AND COALESCE(status,'approved')='approved'`)
-          .bind(t.id, now()).run();
+          "INSERT OR IGNORE INTO schema_meta(key,value,created_at) VALUES('access_grants_backfill_v1',?,?)")
+          .bind(existing && existing.n ? "skipped-existing-grants" : "applied", now()).run();
+      }
+      // ترقيم الطلاب القدامى بلا رقم (الجدد يُرقَّمون عند التسجيل)
+      const unnumbered = (await env.DB.prepare(
+        "SELECT id,created_at FROM users WHERE role='student' AND student_number IS NULL ORDER BY created_at ASC")
+        .all()).results;
+      for (const u of unnumbered) await assignStudentNumber(env, u.id, u.created_at);
       // لا ترقية تلقائية بالبريد أبدًا (إصلاح P0 2026-12-23): دور أي حساب
       // كما هو في القاعدة بقرار إدارة سابقة؛ حسابا info@/admin@ إن كانا
       // admin أصلًا يبقيان كما هما، وحساب طالب بأحدهما لا يُرقّى هنا ولا
@@ -160,7 +226,7 @@ async function currentUser(env, req) {
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!token) return null;
   const row = await env.DB.prepare(
-    `SELECT u.id,u.first_name,u.last_name,u.email,u.role,u.status,u.chosen_track_id,
+    `SELECT u.id,u.first_name,u.last_name,u.email,u.role,u.status,u.chosen_track_id,u.student_number,
             s.token_hash AS session_hash, s.last_seen_at AS session_last_seen
      FROM sessions s
      JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`)
@@ -177,6 +243,7 @@ const publicUser = (u) => ({
   id: u.id, name: `${u.first_name} ${u.last_name}`.trim(),
   firstName: u.first_name, lastName: u.last_name, email: u.email, role: u.role,
   status: u.status || "approved",
+  studentNumber: u.student_number || u.studentNumber || null,
   chosenTrackId: u.chosen_track_id || null,
   chosenTrackIds: u.chosenTrackIds || (u.chosen_track_id ? [u.chosen_track_id] : []),
   grantedTracks: u.grantedTracks || [],
@@ -321,6 +388,16 @@ const tooManyAttempts = (env, req, retryAfter) => json(env, req, {
   error: `محاولات كثيرة غير ناجحة. حاول مرة أخرى بعد ${Math.ceil(retryAfter / 60)} دقيقة.`,
   retryAfterSeconds: retryAfter,
 }, 429, { "Retry-After": String(retryAfter) });
+// حد معدل عام للمسارات العامة (تسجيل/استعادة/Google/دعوة): يعدّ كل
+// محاولة لا الفاشلة فقط، بنفس عدّادات D1 المُجزّأة. يرجع ثواني الانتظار
+// أو 0. حدود سخية للشبكة المشتركة (NAT) وأضيق للبريد الواحد.
+async function rateLimit(env, entries) {
+  const retry = await lockedFor(env, entries.map((e) => e.key));
+  if (retry) return retry;
+  await recordAuthFailure(env, entries);
+  return 0;
+}
+const ipOf = (req) => clientIp(req) || "unknown";
 
 async function signup(env, req) {
   const b = await body(req);
@@ -328,6 +405,11 @@ async function signup(env, req) {
   const lastName = String(b.lastName || "").trim();
   const email = String(b.email || "").trim().toLowerCase();
   const password = String(b.password || "");
+  const signupRetry = await rateLimit(env, [
+    { key: await attemptKey("signup-ip", ipOf(req)), max: 30 },
+    { key: await attemptKey("signup-email", email), max: 10 },
+  ]);
+  if (signupRetry) return tooManyAttempts(env, req, signupRetry);
   if (!validName(firstName) || !validName(lastName))
     return fail(env, req, 400, "يرجى إدخال اسم صحيح (40 حرفًا كحد أقصى لكل جزء، دون رموز < أو >).");
   if (!validEmail(email)) return fail(env, req, 400, "يرجى إدخال بريد إلكتروني صحيح.");
@@ -373,7 +455,8 @@ async function signup(env, req) {
       await env.DB.prepare(
         "INSERT OR IGNORE INTO chosen_tracks(user_id,track_id,created_at) VALUES(?,?,?)")
         .bind(id, tid, now()).run();
-  const user = { id, first_name: firstName, last_name: lastName, email, role, status,
+  const studentNumber = role === "student" ? await assignStudentNumber(env, id, now()) : null;
+  const user = { id, first_name: firstName, last_name: lastName, email, role, status, studentNumber,
     chosen_track_id: role === "student" ? trackId : null,
     chosenTrackIds: role === "student" ? trackIds : [], grantedTracks: [] };
   // مبدأ الإسناد: الحساب يعمل ويدخل فورًا، والدروس مقفولة حتى تمنح الإدارة الأهلية
@@ -416,6 +499,12 @@ async function login(env, req) {
       error: "لم تتم الموافقة على حسابك. تواصل مع إدارة الأكاديمية.",
       accountStatus: "rejected",
     }, 403);
+  // حساب فريق قُبل بدعوة وبانتظار اعتماد المدير العام: لا دخول قبل الاعتماد
+  if (u.role !== "student" && (u.status || "approved") !== "approved")
+    return json(env, req, {
+      error: "حسابك بانتظار اعتماد المدير العام. سيصلك خبر الاعتماد من الإدارة.",
+      accountStatus: u.status || "pending",
+    }, 403);
   const token = await newSession(env, u.id, req, b.deviceId, u.role);
   if (!token) return fail(env, req, 403, SESSION_LIMIT_MSG);
   return json(env, req, { token, user: publicUser(await withAccess(env, u)) });
@@ -455,7 +544,7 @@ async function requireAdmin(env, req) {
 }
 
 async function uploadInit(env, req) {
-  const { user, error } = await requireAdmin(env, req);
+  const { user, error } = await requireRole(env, req, ["admin", "teacher"]);
   if (error) return error;
   const b = await body(req);
   const title = String(b.title || "").trim();
@@ -468,6 +557,9 @@ async function uploadInit(env, req) {
   if (!TRACKS.some((t) => t.id === trackId)) return fail(env, req, 400, "اختر مساراً صحيحاً.");
   if (!ext) return fail(env, req, 400, "صيغة الفيديو يجب أن تكون MP4 أو WebM أو MOV.");
   if (!size || size > MAX_VIDEO_BYTES) return fail(env, req, 400, "حجم الفيديو غير صالح (الحد 2GB).");
+  if (isFree && user.role !== "admin")
+    return fail(env, req, 403, "تحديد الدرس المجاني للمدير العام فقط.");
+  if (!(await teacherTrackIds(env, user)).includes(trackId)) return trackDenied(env, req);
   const id = uid();
   const key = `videos/${trackId}/${id}.${ext}`;
   const mp = await env.VIDEOS.createMultipartUpload(key, {
@@ -481,39 +573,83 @@ async function uploadInit(env, req) {
 }
 
 async function uploadPart(env, req, url) {
-  const { error } = await requireAdmin(env, req);
+  const { user, error } = await requireRole(env, req, ["admin", "teacher"]);
   if (error) return error;
   const key = url.searchParams.get("key") || "";
   const uploadId = url.searchParams.get("uploadId") || "";
   const partNumber = Number(url.searchParams.get("partNumber") || 0);
   if (!key.startsWith("videos/") || !uploadId || partNumber < 1)
     return fail(env, req, 400, "بيانات جزء الرفع ناقصة.");
+  if (!(await teacherTrackIds(env, user)).includes(key.split("/")[1]))
+    return trackDenied(env, req);
   const mp = env.VIDEOS.resumeMultipartUpload(key, uploadId);
   const part = await mp.uploadPart(partNumber, req.body);
   return json(env, req, { partNumber: part.partNumber, etag: part.etag });
 }
 
+// لا نثق بنوع/حجم يرسله العميل: الحجم الحقيقي من R2، والنوع من امتداد
+// المفتاح الذي أنشأه الخادم + بصمة أول بايتات الملف (ftyp لـMP4/MOV،
+// EBML لـWebM). ملف HTML متنكر كفيديو يُرفض ولا يُبث أبدًا.
+async function verifyStoredVideo(env, key) {
+  const ext = (key.split(".").pop() || "").toLowerCase();
+  const type = EXT_VIDEO_TYPES[ext];
+  if (!type || !env.VIDEOS.head) return null;
+  const head = await env.VIDEOS.head(key).catch(() => null);
+  const size = head && Number(head.size || 0);
+  if (!size || size > MAX_VIDEO_BYTES) return null;
+  const obj = await env.VIDEOS.get(key, { range: { offset: 0, length: 16 } }).catch(() => null);
+  if (!obj) return null;
+  const bytes = new Uint8Array(await new Response(obj.body).arrayBuffer());
+  const ascii = (a, b) => String.fromCharCode(...bytes.slice(a, b));
+  const ok = ext === "webm"
+    ? bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3
+    : bytes.length >= 8 && ascii(4, 8) === "ftyp";
+  return ok ? { size, type } : null;
+}
+const canonicalVideoType = (video) =>
+  EXT_VIDEO_TYPES[(String(video.r2_key || "").split(".").pop() || "").toLowerCase()] ||
+  (VIDEO_TYPES[video.content_type] ? video.content_type : "application/octet-stream");
+const streamHeaders = (env, req, video, cache) => ({
+  "Content-Type": canonicalVideoType(video),
+  "X-Content-Type-Options": "nosniff",
+  "Content-Disposition": "inline",
+  "Accept-Ranges": "bytes",
+  "Cache-Control": cache,
+  ...corsHeaders(env, req),
+});
+
 async function uploadComplete(env, req) {
-  const { error } = await requireAdmin(env, req);
+  const { user, error } = await requireRole(env, req, ["admin", "teacher"]);
   if (error) return error;
   const b = await body(req);
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(String(b.videoId || "")).first();
   if (!video || video.status !== "uploading") return fail(env, req, 404, "عملية الرفع غير موجودة.");
+  if (!(await teacherTrackIds(env, user)).includes(video.track_id)) return trackDenied(env, req);
   const parts = Array.isArray(b.parts) ? b.parts
     .map((p) => ({ partNumber: Number(p.partNumber), etag: String(p.etag) }))
     .sort((a, c) => a.partNumber - c.partNumber) : [];
   if (!parts.length) return fail(env, req, 400, "لا توجد أجزاء مرفوعة.");
   const mp = env.VIDEOS.resumeMultipartUpload(video.r2_key, String(b.uploadId || ""));
   await mp.complete(parts);
-  await env.DB.prepare("UPDATE videos SET status='ready' WHERE id=?").bind(video.id).run();
+  const verified = await verifyStoredVideo(env, video.r2_key);
+  if (!verified) {
+    try { await env.VIDEOS.delete(video.r2_key); } catch {}
+    return fail(env, req, 400, "الملف المرفوع ليس فيديو MP4/WebM/MOV صالحًا. ارفع ملف فيديو حقيقيًا.");
+  }
+  await env.DB.prepare(
+    "UPDATE videos SET status='ready',size_bytes=?,content_type=? WHERE id=?")
+    .bind(verified.size, verified.type, video.id).run();
+  await audit(env, user.id, "video.upload", "video", video.id, video.track_id);
   return json(env, req, { ok: true, videoId: video.id });
 }
 
 async function uploadAbort(env, req) {
-  const { error } = await requireAdmin(env, req);
+  const { user, error } = await requireRole(env, req, ["admin", "teacher"]);
   if (error) return error;
   const b = await body(req);
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(String(b.videoId || "")).first();
+  if (video && !(await teacherTrackIds(env, user)).includes(video.track_id))
+    return trackDenied(env, req);
   if (video) {
     try { await env.VIDEOS.resumeMultipartUpload(video.r2_key, String(b.uploadId || "")).abort(); } catch {}
     await env.DB.prepare("DELETE FROM videos WHERE id=?").bind(video.id).run();
@@ -522,7 +658,7 @@ async function uploadAbort(env, req) {
 }
 
 async function addYoutubeLesson(env, req) {
-  const { user, error } = await requireAdmin(env, req);
+  const { user, error } = await requireRole(env, req, ["admin", "teacher"]);
   if (error) return error;
   const b = await body(req);
   const title = String(b.title || "").trim();
@@ -533,6 +669,9 @@ async function addYoutubeLesson(env, req) {
   if (!title) return fail(env, req, 400, "اكتب عنوان الدرس.");
   if (!TRACKS.some((t) => t.id === trackId)) return fail(env, req, 400, "اختر مساراً صحيحاً.");
   if (!m) return fail(env, req, 400, "رابط يوتيوب غير صحيح.");
+  if (isFree && user.role !== "admin")
+    return fail(env, req, 403, "تحديد الدرس المجاني للمدير العام فقط.");
+  if (!(await teacherTrackIds(env, user)).includes(trackId)) return trackDenied(env, req);
   const dup = await env.DB.prepare("SELECT id FROM videos WHERE youtube_id=? AND track_id=? AND status='ready'")
     .bind(m[1], trackId).first();
   if (dup) return json(env, req, { ok: true, videoId: dup.id, duplicate: true });
@@ -541,14 +680,17 @@ async function addYoutubeLesson(env, req) {
     `INSERT INTO videos(id,track_id,title,r2_key,content_type,size_bytes,status,uploaded_by,created_at,youtube_id,description,is_free)
      VALUES(?,?,?,?,?,0,'ready',?,?,?,?,?)`)
     .bind(id, trackId, title, "youtube:" + m[1], "video/youtube", user.id, now(), m[1], description || null, isFree).run();
+  await audit(env, user.id, "video.youtube_add", "video", id, trackId);
   return json(env, req, { ok: true, videoId: id }, 201);
 }
 
 async function listAdminVideos(env, req) {
-  const { error } = await requireRole(env, req, ["admin", "teacher"]);
+  const { user, error } = await requireRole(env, req, ["admin", "teacher"]);
   if (error) return error;
-  const { results } = await env.DB.prepare(
+  const allowed = await teacherTrackIds(env, user);
+  const { results: all } = await env.DB.prepare(
     "SELECT id,title,track_id,status,created_at,youtube_id,description,is_free,hidden,cover_key FROM videos ORDER BY created_at DESC").all();
+  const results = all.filter((v) => allowed.includes(v.track_id));
   return json(env, req, {
     videos: results.map((v) => ({
       id: v.id, title: v.title, trackId: v.track_id,
@@ -560,13 +702,15 @@ async function listAdminVideos(env, req) {
 }
 
 async function deleteVideo(env, req, id) {
-  const { error } = await requireAdmin(env, req);
+  const { user, error } = await requireRole(env, req, ["admin", "teacher"]);
   if (error) return error;
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(id).first();
   if (!video) return fail(env, req, 404, "الدرس غير موجود، ربما حُذف من قبل.");
+  if (!(await teacherTrackIds(env, user)).includes(video.track_id)) return trackDenied(env, req);
   // احذف السجل أولًا حتى يختفي الدرس عن الطلاب فورًا؛ فشل حذف الملف
   // من التخزين لا يُبقي درسًا محذوفًا ظاهرًا، ويُبلَّغ عنه في الرد.
   await env.DB.prepare("DELETE FROM videos WHERE id=?").bind(id).run();
+  await audit(env, user.id, "video.delete", "video", id, video.title);
   let fileDeleted = true;
   try { if (!video.youtube_id) await env.VIDEOS.delete(video.r2_key); } catch { fileDeleted = false; }
   return json(env, req, {
@@ -585,17 +729,53 @@ async function requireRole(env, req, roles) {
     return { error: fail(env, req, 403, "هذا الإجراء غير متاح لدور حسابك.") };
   return { user };
 }
+// سجل تدقيق للإجراءات الحساسة (أدوار/دعوات/كلمات مرور/دروس/منح):
+// من فعل ماذا ومتى، بلا أسرار ولا محتوى. فشل التسجيل لا يُسقط الإجراء.
+async function audit(env, actorId, action, targetType, targetId, detail) {
+  try {
+    await env.DB.prepare(
+      "INSERT INTO audit_log(id,actor_id,action,target_type,target_id,detail,created_at) VALUES(?,?,?,?,?,?,?)")
+      .bind(uid(), actorId || null, action, targetType || null, targetId || null,
+        detail ? String(detail).slice(0, 200) : null, now()).run();
+  } catch (e) { console.error("audit failed", e); }
+}
+async function listAudit(env, req) {
+  const { error } = await requireAdmin(env, req);
+  if (error) return error;
+  const { results } = await env.DB.prepare(
+    `SELECT a.action,a.target_type,a.target_id,a.detail,a.created_at,
+            TRIM(COALESCE(u.first_name,'') || ' ' || COALESCE(u.last_name,'')) AS actor_name
+     FROM audit_log a LEFT JOIN users u ON u.id=a.actor_id
+     ORDER BY a.created_at DESC, a.rowid DESC LIMIT 100`).all();
+  return json(env, req, { audit: results.map((a) => ({
+    action: a.action, targetType: a.target_type, targetId: a.target_id,
+    detail: a.detail || "", actorName: a.actor_name || "النظام", createdAt: a.created_at })) });
+}
+// نطاق مسارات الأستاذ: يعيّنه المدير العام؛ بلا تعيين لا يرى ولا يعدّل
+// أي درس (fail-closed). المدير العام كل المسارات.
+async function teacherTrackIds(env, user) {
+  if (user.role === "admin") return TRACKS.map((t) => t.id);
+  if (user.role !== "teacher") return [];
+  const rows = (await env.DB.prepare(
+    "SELECT track_id FROM teacher_tracks WHERE user_id=?").bind(user.id).all()).results;
+  return rows.map((r) => r.track_id);
+}
+const trackDenied = (env, req) =>
+  fail(env, req, 403, "هذا المسار ليس ضمن مساراتك المعيّنة. راجع المدير العام لتعيين مساراتك.");
 async function listStaff(env, req) {
   const { error } = await requireAdmin(env, req);
   if (error) return error;
   const { results } = await env.DB.prepare(
-    `SELECT id,first_name,last_name,email,role FROM users
+    `SELECT id,first_name,last_name,email,role,status FROM users
      WHERE role IN ('admin','registrar','teacher') ORDER BY created_at ASC`).all();
+  const tt = (await env.DB.prepare("SELECT user_id,track_id FROM teacher_tracks").all()).results;
   return json(env, req, { staff: results.map((u) => ({
-    id: u.id, name: `${u.first_name} ${u.last_name}`.trim(), email: u.email, role: u.role })) });
+    id: u.id, name: `${u.first_name} ${u.last_name}`.trim(), email: u.email, role: u.role,
+    status: u.status || "approved",
+    teacherTracks: tt.filter((r) => r.user_id === u.id).map((r) => r.track_id) })) });
 }
 async function createStaff(env, req) {
-  const { error } = await requireAdmin(env, req);
+  const { user: admin, error } = await requireAdmin(env, req);
   if (error) return error;
   const b = await body(req);
   const firstName = String(b.firstName || "").trim();
@@ -614,6 +794,7 @@ async function createStaff(env, req) {
   await env.DB.prepare(
     "INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,status,created_at) VALUES(?,?,?,?,?,?,?,'approved',?)")
     .bind(uid(), firstName, lastName, email, hash, salt, role, now()).run();
+  await audit(env, admin.id, "staff.create", "user", email, role);
   return json(env, req, { ok: true, message: "أُنشئ الحساب. سلّم صاحبه البريد وكلمة المرور بنفسك." }, 201);
 }
 async function setStaffRole(env, req, id) {
@@ -634,7 +815,28 @@ async function setStaffRole(env, req, id) {
   }
   await env.DB.prepare("UPDATE users SET role=?,status='approved' WHERE id=?").bind(role, id).run();
   await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(id).run();
-  return json(env, req, { ok: true, message: "تم تغيير الدور وأُلغيت جلسات الحساب الحالية." });
+  await audit(env, admin.id, "staff.role_or_approve", "user", id, role);
+  return json(env, req, { ok: true, message: "تم تغيير الدور واعتماد الحساب، وأُلغيت جلساته الحالية." });
+}
+async function setTeacherTracks(env, req, id) {
+  const { user: admin, error } = await requireAdmin(env, req);
+  if (error) return error;
+  const b = await body(req);
+  const trackIds = [...new Set((Array.isArray(b.trackIds) ? b.trackIds : [])
+    .map((v) => String(v || "")))];
+  if (trackIds.some((t) => !TRACKS.some((x) => x.id === t)))
+    return fail(env, req, 400, "اختر مسارات صحيحة للأستاذ.");
+  const target = await env.DB.prepare(
+    "SELECT id FROM users WHERE id=? AND role='teacher'").bind(id).first();
+  if (!target) return fail(env, req, 404, "حساب الأستاذ غير موجود.");
+  await env.DB.prepare("DELETE FROM teacher_tracks WHERE user_id=?").bind(id).run();
+  for (const t of trackIds)
+    await env.DB.prepare(
+      "INSERT INTO teacher_tracks(user_id,track_id,granted_by,created_at) VALUES(?,?,?,?)")
+      .bind(id, t, admin.id, now()).run();
+  await audit(env, admin.id, "teacher.tracks_set", "user", id, trackIds.join(",") || "none");
+  return json(env, req, { ok: true, teacherTracks: trackIds,
+    message: trackIds.length ? "حُفظت مسارات الأستاذ." : "أُلغيت كل مسارات الأستاذ؛ لن يرى أي درس." });
 }
 async function createStaffInvite(env, req) {
   const { user: admin, error } = await requireAdmin(env, req);
@@ -659,6 +861,7 @@ async function createStaffInvite(env, req) {
   await env.DB.prepare(
     "INSERT INTO staff_invites(token_hash,role,created_by,email,expires_at,created_at) VALUES(?,?,?,?,?,?)")
     .bind(await sha256(token), role, admin.id, email, now() + 48 * 3600, now()).run();
+  await audit(env, admin.id, "staff.invite_create", "user", email, role);
   return json(env, req, { ok: true, token, email, role, expiresInHours: 48 }, 201);
 }
 async function acceptStaffInvite(env, req) {
@@ -677,20 +880,21 @@ async function acceptStaffInvite(env, req) {
   if (isAdminEmail(env, email))
     return fail(env, req, 403, "بريد الإدارة لا يُقبل برابط دعوة. راجع المدير العام.");
   const tokenHash = token ? await sha256(token) : "";
-  const inviteKey = await attemptKey("invite-accept", tokenHash || (clientIp(req) || "unknown"));
-  const retry = await lockedFor(env, [inviteKey]);
+  const inviteKey = await attemptKey("invite-accept", tokenHash || ipOf(req));
+  const inviteIpKey = await attemptKey("invite-accept-ip", ipOf(req));
+  const retry = await lockedFor(env, [inviteKey, inviteIpKey]);
   if (retry) return tooManyAttempts(env, req, retry);
   const invite = token && await env.DB.prepare(
     "SELECT * FROM staff_invites WHERE token_hash=? AND used_at IS NULL AND expires_at>?")
     .bind(tokenHash, now()).first();
   if (!invite) {
-    await recordAuthFailure(env, [{ key: inviteKey, max: 10 }]);
+    await recordAuthFailure(env, [{ key: inviteKey, max: 10 }, { key: inviteIpKey, max: 20 }]);
     return fail(env, req, 400, "رابط الدعوة غير صالح أو منتهٍ أو مستعمل. اطلب رابطًا جديدًا من المدير العام.");
   }
   if (!invite.email || invite.email !== email) {
     // دعوة قديمة غير مربوطة، أو بريد غير البريد الذي قررته الإدارة:
     // تُرفض ولا تُستهلك (غلطة كتابة لا تحرق الرابط)، والمحاولات محدودة.
-    await recordAuthFailure(env, [{ key: inviteKey, max: 10 }]);
+    await recordAuthFailure(env, [{ key: inviteKey, max: 10 }, { key: inviteIpKey, max: 20 }]);
     return fail(env, req, 403, invite.email
       ? "هذه الدعوة مربوطة ببريد آخر حددته الإدارة. أدخل البريد نفسه الذي دُعيت به."
       : "رابط الدعوة هذا قديم وغير مربوط ببريد. اطلب رابطًا جديدًا من المدير العام.");
@@ -698,28 +902,37 @@ async function acceptStaffInvite(env, req) {
   const exists = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
   if (exists) return fail(env, req, 409, "يوجد حساب بهذا البريد بالفعل. سجّل دخولك به.");
   const { hash, salt } = await hashPassword(password);
+  const newId = uid();
+  // الرابط وحده لا يثبت ملكية البريد (لا خدمة بريد بعد): الحساب يُنشأ
+  // معلّقًا ولا يدخل حتى يعتمده المدير العام من لوحة الحسابات، فتسرب
+  // الرابط لا يصنع حساب فريق فعّالًا وحده.
   await env.DB.prepare(
-    "INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,status,created_at) VALUES(?,?,?,?,?,?,?,'approved',?)")
-    .bind(uid(), parts[0], parts.slice(1).join(" ") || parts[0], email, hash, salt, invite.role, now()).run();
+    "INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,status,created_at) VALUES(?,?,?,?,?,?,?,'pending',?)")
+    .bind(newId, parts[0], parts.slice(1).join(" ") || parts[0], email, hash, salt, invite.role, now()).run();
   await env.DB.prepare("UPDATE staff_invites SET used_at=? WHERE token_hash=?")
     .bind(now(), invite.token_hash).run();
   await clearAuthAttempts(env, [inviteKey]);
-  return json(env, req, { ok: true, message: "أُنشئ حسابك. سجّل دخولك الآن." }, 201);
+  await audit(env, invite.created_by, "staff.invite_accept_pending", "user", newId, invite.role);
+  return json(env, req, { ok: true, pendingApproval: true,
+    message: "أُنشئ حسابك وهو بانتظار اعتماد المدير العام. بعد الاعتماد سجّل دخولك." }, 201);
 }
 
 // ---- تعديل الدرس وإخفاؤه وغلافه واستبدال فيديوه (مدير عام/أستاذ) ----
 const YT_RE = /(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|^)([\w-]{11})(?:[?&/]|$)/;
 async function editVideo(env, req, id) {
-  const { error } = await requireRole(env, req, ["admin", "teacher"]);
+  const { user, error } = await requireRole(env, req, ["admin", "teacher"]);
   if (error) return error;
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(id).first();
   if (!video) return fail(env, req, 404, "الدرس غير موجود.");
+  if (!(await teacherTrackIds(env, user)).includes(video.track_id)) return trackDenied(env, req);
   const b = await body(req);
   const title = String(b.title || "").trim();
   const description = String(b.description || "").trim().slice(0, 500);
   const trackId = String(b.trackId || "");
   if (!title) return fail(env, req, 400, "اكتب عنوان الدرس.");
   if (!TRACKS.some((t) => t.id === trackId)) return fail(env, req, 400, "اختر مساراً صحيحاً.");
+  if (user.role === "teacher" && trackId !== video.track_id)
+    return fail(env, req, 403, "نقل الدرس لمسار آخر للمدير العام فقط.");
   let youtubeId = video.youtube_id, r2Key = video.r2_key, contentType = video.content_type;
   if (b.youtube !== undefined && String(b.youtube).trim()) {
     const m = String(b.youtube).trim().match(YT_RE);
@@ -729,34 +942,46 @@ async function editVideo(env, req, id) {
   await env.DB.prepare(
     "UPDATE videos SET title=?,description=?,track_id=?,youtube_id=?,r2_key=?,content_type=? WHERE id=?")
     .bind(title, description || null, trackId, youtubeId, r2Key, contentType, id).run();
+  await audit(env, user.id, "video.edit", "video", id, trackId);
   return json(env, req, { ok: true, message: "حُفظ التعديل." });
 }
 async function setVideoVisibility(env, req, id) {
-  const { error } = await requireRole(env, req, ["admin", "teacher"]);
+  const { user, error } = await requireRole(env, req, ["admin", "teacher"]);
   if (error) return error;
   const b = await body(req);
   if (typeof b.hidden !== "boolean") return fail(env, req, 400, "حدد إخفاء الدرس أو إظهاره.");
-  const video = await env.DB.prepare("SELECT id FROM videos WHERE id=?").bind(id).first();
+  const video = await env.DB.prepare("SELECT id,track_id FROM videos WHERE id=?").bind(id).first();
   if (!video) return fail(env, req, 404, "الدرس غير موجود.");
+  if (!(await teacherTrackIds(env, user)).includes(video.track_id)) return trackDenied(env, req);
   await env.DB.prepare("UPDATE videos SET hidden=? WHERE id=?").bind(b.hidden ? 1 : 0, id).run();
+  await audit(env, user.id, b.hidden ? "video.hide" : "video.show", "video", id, video.track_id);
   return json(env, req, { ok: true, hidden: b.hidden,
     message: b.hidden ? "أُخفي الدرس عن الطلاب والزوار." : "صار الدرس ظاهرًا للطلاب." });
 }
 const COVER_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 async function putVideoCover(env, req, id) {
-  const { error } = await requireRole(env, req, ["admin", "teacher"]);
+  const { user, error } = await requireRole(env, req, ["admin", "teacher"]);
   if (error) return error;
-  const ext = COVER_TYPES[String(req.headers.get("Content-Type") || "").split(";")[0].trim()];
-  if (!ext) return fail(env, req, 400, "صورة الغلاف يجب أن تكون JPG أو PNG أو WebP.");
-  const video = await env.DB.prepare("SELECT id,cover_key FROM videos WHERE id=?").bind(id).first();
+  if (!COVER_TYPES[String(req.headers.get("Content-Type") || "").split(";")[0].trim()])
+    return fail(env, req, 400, "صورة الغلاف يجب أن تكون JPG أو PNG أو WebP.");
+  const video = await env.DB.prepare("SELECT id,cover_key,track_id FROM videos WHERE id=?").bind(id).first();
   if (!video) return fail(env, req, 404, "الدرس غير موجود.");
+  if (!(await teacherTrackIds(env, user)).includes(video.track_id)) return trackDenied(env, req);
   const buf = await req.arrayBuffer();
   if (!buf.byteLength || buf.byteLength > 5 * 1024 * 1024)
     return fail(env, req, 400, "حجم صورة الغلاف غير صالح (الحد 5MB).");
-  const key = `covers/${id}.${ext}`;
-  await env.VIDEOS.put(key, buf, { httpMetadata: { contentType: req.headers.get("Content-Type") } });
+  // النوع من بصمة الملف لا من ترويسة العميل
+  const b8 = new Uint8Array(buf.slice(0, 12));
+  const ascii = (a, b) => String.fromCharCode(...b8.slice(a, b));
+  const sniffed = b8[0] === 0xff && b8[1] === 0xd8 && b8[2] === 0xff ? ["jpg", "image/jpeg"]
+    : b8[0] === 0x89 && ascii(1, 4) === "PNG" ? ["png", "image/png"]
+    : ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP" ? ["webp", "image/webp"] : null;
+  if (!sniffed) return fail(env, req, 400, "الملف ليس صورة JPG/PNG/WebP صالحة.");
+  const key = `covers/${id}.${sniffed[0]}`;
+  await env.VIDEOS.put(key, buf, { httpMetadata: { contentType: sniffed[1] } });
   if (video.cover_key && video.cover_key !== key) { try { await env.VIDEOS.delete(video.cover_key); } catch {} }
   await env.DB.prepare("UPDATE videos SET cover_key=? WHERE id=?").bind(key, id).run();
+  await audit(env, user.id, "video.cover", "video", id, sniffed[1]);
   return json(env, req, { ok: true, message: "حُفظ غلاف الدرس." });
 }
 async function getVideoCover(env, req, id) {
@@ -769,15 +994,20 @@ async function getVideoCover(env, req, id) {
   }
   const obj = await env.VIDEOS.get(video.cover_key);
   if (!obj) return fail(env, req, 404, "ملف الغلاف غير موجود في التخزين.");
+  const coverExt = (video.cover_key.split(".").pop() || "").toLowerCase();
+  const coverType = { jpg: "image/jpeg", png: "image/png", webp: "image/webp" }[coverExt] ||
+    "application/octet-stream";
   return new Response(obj.body, { headers: {
-    "Content-Type": (obj.httpMetadata && obj.httpMetadata.contentType) || "image/jpeg",
+    "Content-Type": coverType, "X-Content-Type-Options": "nosniff",
+    "Content-Disposition": "inline",
     "Cache-Control": "public, max-age=300", ...corsHeaders(env, req) } });
 }
 async function replaceVideoInit(env, req, id) {
-  const { error } = await requireRole(env, req, ["admin", "teacher"]);
+  const { user, error } = await requireRole(env, req, ["admin", "teacher"]);
   if (error) return error;
   const video = await env.DB.prepare("SELECT id,track_id FROM videos WHERE id=?").bind(id).first();
   if (!video) return fail(env, req, 404, "الدرس غير موجود.");
+  if (!(await teacherTrackIds(env, user)).includes(video.track_id)) return trackDenied(env, req);
   const b = await body(req);
   const size = Number(b.sizeBytes || 0);
   const ext = VIDEO_TYPES[String(b.contentType || "")];
@@ -788,10 +1018,11 @@ async function replaceVideoInit(env, req, id) {
   return json(env, req, { key, uploadId: mp.uploadId, partSize: 8 * 1024 * 1024 }, 201);
 }
 async function replaceVideoComplete(env, req, id) {
-  const { error } = await requireRole(env, req, ["admin", "teacher"]);
+  const { user, error } = await requireRole(env, req, ["admin", "teacher"]);
   if (error) return error;
   const video = await env.DB.prepare("SELECT * FROM videos WHERE id=?").bind(id).first();
   if (!video) return fail(env, req, 404, "الدرس غير موجود.");
+  if (!(await teacherTrackIds(env, user)).includes(video.track_id)) return trackDenied(env, req);
   const b = await body(req);
   const key = String(b.key || "");
   if (!key.startsWith(`videos/${video.track_id}/${id}-`))
@@ -801,16 +1032,26 @@ async function replaceVideoComplete(env, req, id) {
     .sort((a, c) => a.partNumber - c.partNumber) : [];
   if (!parts.length) return fail(env, req, 400, "لا توجد أجزاء مرفوعة.");
   await env.VIDEOS.resumeMultipartUpload(key, String(b.uploadId || "")).complete(parts);
+  // نتجاهل contentType/sizeBytes من العميل تمامًا: التحقق من R2 والبصمة
+  const verified = await verifyStoredVideo(env, key);
+  if (!verified) {
+    try { await env.VIDEOS.delete(key); } catch {}
+    return fail(env, req, 400, "الملف المرفوع ليس فيديو MP4/WebM/MOV صالحًا؛ بقي فيديو الدرس الحالي كما هو.");
+  }
   const oldKey = video.youtube_id ? null : video.r2_key;
   await env.DB.prepare(
     "UPDATE videos SET r2_key=?,content_type=?,size_bytes=?,status='ready',youtube_id=NULL WHERE id=?")
-    .bind(key, String(b.contentType || "video/mp4"), Number(b.sizeBytes || 0), id).run();
+    .bind(key, verified.type, verified.size, id).run();
   if (oldKey && oldKey !== key) { try { await env.VIDEOS.delete(oldKey); } catch {} }
+  await audit(env, user.id, "video.replace", "video", id, verified.type);
   return json(env, req, { ok: true, message: "استُبدل فيديو الدرس." });
 }
 async function replaceVideoAbort(env, req, id) {
-  const { error } = await requireRole(env, req, ["admin", "teacher"]);
+  const { user, error } = await requireRole(env, req, ["admin", "teacher"]);
   if (error) return error;
+  const video = await env.DB.prepare("SELECT track_id FROM videos WHERE id=?").bind(id).first();
+  if (video && !(await teacherTrackIds(env, user)).includes(video.track_id))
+    return trackDenied(env, req);
   const b = await body(req);
   try { await env.VIDEOS.resumeMultipartUpload(String(b.key || ""), String(b.uploadId || "")).abort(); } catch {}
   return json(env, req, { ok: true });
@@ -846,8 +1087,7 @@ async function freeStream(env, req, id) {
     return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${video.size_bytes}`, ...corsHeaders(env, req) } });
   const obj = await env.VIDEOS.get(video.r2_key, range ? { range: { offset: range.offset, length: range.length } } : undefined);
   if (!obj) return fail(env, req, 404, "ملف الفيديو غير موجود في التخزين.");
-  const headers = { "Content-Type": video.content_type, "Accept-Ranges": "bytes",
-    "Cache-Control": "public, max-age=300", ...corsHeaders(env, req) };
+  const headers = streamHeaders(env, req, video, "public, max-age=300");
   if (range) {
     headers["Content-Range"] = `bytes ${range.start}-${range.end}/${video.size_bytes}`;
     headers["Content-Length"] = String(range.length);
@@ -859,13 +1099,14 @@ async function freeStream(env, req, id) {
 
 // الإدارة وحدها تحدد الدرس المجاني أو تلغيه
 async function setVideoFree(env, req, id) {
-  const { error } = await requireAdmin(env, req);
+  const { user, error } = await requireAdmin(env, req);
   if (error) return error;
   const b = await body(req);
   if (typeof b.free !== "boolean") return fail(env, req, 400, "حدد هل الدرس مجاني أم لا.");
   const video = await env.DB.prepare("SELECT id,title FROM videos WHERE id=?").bind(id).first();
   if (!video) return fail(env, req, 404, "الدرس غير موجود.");
   await env.DB.prepare("UPDATE videos SET is_free=? WHERE id=?").bind(b.free ? 1 : 0, id).run();
+  await audit(env, user.id, b.free ? "video.free_on" : "video.free_off", "video", id, video.title);
   return json(env, req, { ok: true, isFree: b.free,
     message: b.free ? "صار الدرس مجانيًا للزوار بدون تسجيل دخول."
                     : "أُلغيت مجانية الدرس؛ صار يتطلب تسجيل دخول ومنح وصول." });
@@ -970,12 +1211,7 @@ async function stream(env, req, url, id) {
     return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${video.size_bytes}`, ...corsHeaders(env, req) } });
   const obj = await env.VIDEOS.get(video.r2_key, range ? { range: { offset: range.offset, length: range.length } } : undefined);
   if (!obj) return fail(env, req, 404, "ملف الفيديو غير موجود في التخزين.");
-  const headers = {
-    "Content-Type": video.content_type,
-    "Accept-Ranges": "bytes",
-    "Cache-Control": "private, no-store",
-    ...corsHeaders(env, req),
-  };
+  const headers = streamHeaders(env, req, video, "private, no-store");
   if (range) {
     headers["Content-Range"] = `bytes ${range.start}-${range.end}/${video.size_bytes}`;
     headers["Content-Length"] = String(range.length);
@@ -993,7 +1229,7 @@ async function listStudents(env, req, url) {
   const status = ["pending", "approved", "rejected"].includes(url.searchParams.get("status"))
     ? url.searchParams.get("status") : null;
   const rows = (await env.DB.prepare(
-    `SELECT id,first_name,last_name,email,role,status,chosen_track_id,created_at FROM users
+    `SELECT id,first_name,last_name,email,role,status,chosen_track_id,student_number,created_at FROM users
      WHERE role='student' ${status ? "AND COALESCE(status,'approved')=?" : ""}
      ORDER BY created_at ASC`)
     .bind(...(status ? [status] : [])).all()).results;
@@ -1020,7 +1256,7 @@ async function listStudents(env, req, url) {
 }
 
 async function setAccess(env, req, id, action) {
-  const { user: admin, error } = await requireAdmin(env, req);
+  const { user: admin, error } = await requireRole(env, req, ["admin", "registrar"]);
   if (error) return error;
   const b = await body(req);
   const trackIds = b.trackId === "all" ? TRACKS.map((t) => t.id)
@@ -1047,6 +1283,7 @@ async function setAccess(env, req, id, action) {
     await env.DB.prepare(
       "INSERT INTO access_audit(id,user_id,track_id,action,actor_id,created_at) VALUES(?,?,?,?,?,?)")
       .bind(uid(), id, trackId, action, admin.id, now()).run();
+    await audit(env, admin.id, "access." + action, "user", id, trackId);
   }
   const granted = await grantedTracks(env, target);
   const status = target.status === "rejected" && action === "grant" ? "approved"
@@ -1064,7 +1301,7 @@ async function setAccess(env, req, id, action) {
 // إعادة تعيين كلمة مرور طالب من الإدارة (لا خدمة بريد بعد): كلمة جديدة
 // يسلّمها الأدمن للطالب بنفسه، وتُلغى جلسات الطالب الحالية فورًا.
 async function resetStudentPassword(env, req, id) {
-  const { error } = await requireAdmin(env, req);
+  const { user: actor, error } = await requireRole(env, req, ["admin", "registrar"]);
   if (error) return error;
   const b = await body(req);
   const password = String(b.password || "");
@@ -1075,6 +1312,7 @@ async function resetStudentPassword(env, req, id) {
   await env.DB.prepare("UPDATE users SET password_hash=?,password_salt=? WHERE id=?")
     .bind(hash, salt, id).run();
   await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(id).run();
+  await audit(env, actor.id, "student.password_reset", "user", id, null);
   return json(env, req, { ok: true,
     message: "أُعيد تعيين كلمة مرور الطالب وأُلغيت جلساته الحالية. سلّمه الكلمة الجديدة بنفسك." });
 }
@@ -1082,11 +1320,12 @@ async function resetStudentPassword(env, req, id) {
 // إنهاء جلسات طالب من الإدارة: يحرر أماكن الأجهزة فورًا إذا تراكمت جلسات
 // تجريبية ورفضت دخول جهاز حقيقي، دون تغيير كلمة المرور.
 async function resetStudentSessions(env, req, id) {
-  const { error } = await requireAdmin(env, req);
+  const { user: actor, error } = await requireRole(env, req, ["admin", "registrar"]);
   if (error) return error;
   const target = await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='student'").bind(id).first();
   if (!target) return fail(env, req, 404, "الطالب غير موجود.");
   await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(id).run();
+  await audit(env, actor.id, "student.sessions_reset", "user", id, null);
   return json(env, req, { ok: true,
     message: "أُنهيت جلسات الطالب على كل الأجهزة. يقدر يسجّل دخوله من جديد الآن." });
 }
@@ -1138,6 +1377,9 @@ export async function verifyFirebaseIdToken(env, idToken) {
 }
 
 async function googleAdminLogin(env, req) {
+  const retry = await rateLimit(env, [
+    { key: await attemptKey("google-admin-ip", ipOf(req)), max: 20 }]);
+  if (retry) return tooManyAttempts(env, req, retry);
   const b = await body(req);
   const { claims, error } = await verifyFirebaseIdToken(env, b.idToken);
   if (error === "not_configured")
@@ -1187,8 +1429,12 @@ export default {
       if (path === "/api/auth/login" && req.method === "POST") return login(env, req);
       if (path === "/api/auth/google-admin" && req.method === "POST") return googleAdminLogin(env, req);
       if (path === "/api/auth/invite/accept" && req.method === "POST") return acceptStaffInvite(env, req);
-      if (path === "/api/auth/forgot" && req.method === "POST")
+      if (path === "/api/auth/forgot" && req.method === "POST") {
+        const retry = await rateLimit(env, [
+          { key: await attemptKey("forgot-ip", ipOf(req)), max: 10 }]);
+        if (retry) return tooManyAttempts(env, req, retry);
         return fail(env, req, 501, "استعادة كلمة المرور بالبريد غير مفعّلة بعد. راسل إدارة الأكاديمية عبر واتساب +211913409769 لطلب إعادة تعيينها.");
+      }
 
       const freeStreamRoute = path.match(/^\/api\/videos\/([\w-]+)\/free-stream$/);
       if (freeStreamRoute && req.method === "GET") return freeStream(env, req, freeStreamRoute[1]);
@@ -1228,6 +1474,10 @@ export default {
       if (path === "/api/admin/staff/invite" && req.method === "POST") return createStaffInvite(env, req);
       const staffRole = path.match(/^\/api\/admin\/staff\/([\w-]+)\/role$/);
       if (staffRole && req.method === "POST") return setStaffRole(env, req, staffRole[1]);
+      const teacherTracksRoute = path.match(/^\/api\/admin\/staff\/([\w-]+)\/tracks$/);
+      if (teacherTracksRoute && req.method === "POST")
+        return setTeacherTracks(env, req, teacherTracksRoute[1]);
+      if (path === "/api/admin/audit" && req.method === "GET") return listAudit(env, req);
       const coverGet = path.match(/^\/api\/videos\/([\w-]+)\/cover$/);
       if (coverGet && req.method === "GET") return getVideoCover(env, req, coverGet[1]);
       const videoEdit = path.match(/^\/api\/admin\/videos\/([\w-]+)$/);

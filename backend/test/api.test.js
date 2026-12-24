@@ -48,6 +48,7 @@ function makeEnv() {
       const slice = opts?.range ? buf.subarray(opts.range.offset, opts.range.offset + opts.range.length) : buf;
       return { body: slice };
     },
+    async head(key) { const b = store.get(key); return b ? { size: b.length } : null; },
     async delete(key) { store.delete(key); },
     async put(key, buf) { store.set(key, Buffer.from(buf)); },
   };
@@ -142,7 +143,7 @@ test("full flow: self signup with track, locked lessons, grant, enroll, upload, 
   assert.equal(r.status, 403);
   r = await worker.fetch(req("/api/admin/students", { headers: { Authorization: "Bearer " + student } }), env);
   assert.equal(r.status, 403);
-  const data = Buffer.from("0123456789ABCDEFGHIJ");
+  const data = Buffer.concat([Buffer.from([0,0,0,24]), Buffer.from("ftypisom"), Buffer.from("56789ABC")]); // 20 بايت MP4 بصمة
   r = await worker.fetch(post("/api/admin/videos/init",
     { title: "الدرس الأول", trackId: "english", sizeBytes: data.length, contentType: "video/mp4" }, admin), env);
   assert.equal(r.status, 201);
@@ -174,7 +175,7 @@ test("full flow: self signup with track, locked lessons, grant, enroll, upload, 
   r = await worker.fetch(req(url, { headers: { Range: "bytes=5-9" } }), env);
   assert.equal(r.status, 206);
   assert.equal(r.headers.get("Content-Range"), "bytes 5-9/20");
-  assert.equal(await r.text(), "56789");
+  assert.equal(await r.text(), "typis");
   // سحب الأهلية يقفل الدروس ورابط البث القائم، والحساب نفسه يبقى يعمل
   r = await worker.fetch(post(`/api/admin/students/${pending[0].id}/access`,
     { trackId: "english", action: "revoke" }, admin), env);
@@ -832,4 +833,196 @@ test("device limit counts real devices: legacy/duplicate/idle sessions do not bl
   r = await worker.fetch(post(`/api/admin/students/${sid}/reset-sessions`, {}, admin), env);
   assert.equal(r.status, 200);
   r = await login("phone-3"); assert.equal(r.status, 200);
+});
+
+const MP4 = Buffer.concat([Buffer.from([0,0,0,24]), Buffer.from("ftypisom"), Buffer.from("12345678")]);
+async function makeAdmin(env) {
+  const r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "إدارة", lastName: "نور", email: "info@alwarithtech.com", password: "adminpass1",
+      terms: true, adminCode: "test-admin-secret-code-123" }), env);
+  assert.equal(r.status, 201);
+  return (await r.json()).token;
+}
+async function makeStudent(env, email) {
+  const r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "طالب", lastName: "نور", email, password: "NoorLearn9", terms: true, trackId: "english" }), env);
+  assert.equal(r.status, 201);
+  return r.json();
+}
+
+test("partial grant is not re-granted all tracks on new isolate; legacy backfill once", async () => {
+  const env = makeEnv();
+  const admin = await makeAdmin(env);
+  const stu = await makeStudent(env, "partial@b.com");
+  let r = await worker.fetch(post(`/api/admin/students/${stu.user.id}/access`,
+    { trackId: "english", action: "grant" }, admin), env);
+  assert.deepEqual((await r.json()).grantedTracks, ["english"]);
+  // isolate جديد: كائن DB جديد بنفس القاعدة يعيد ensureSchema
+  const env2 = { ...env, DB: { prepare: env.DB.prepare } };
+  r = await worker.fetch(req("/api/auth/me",
+    { headers: { Authorization: "Bearer " + stu.token } }), env2);
+  assert.deepEqual((await r.json()).user.grantedTracks, ["english"]);
+  assert.equal(env._db.prepare(
+    "SELECT COUNT(*) n FROM access_grants WHERE user_id=?").get(stu.user.id).n, 1);
+  // قاعدة قديمة: طالب معتمد بلا أي منح قبل أول تشغيل يُمنح الكل مرة واحدة
+  const env3 = makeEnv();
+  const nowS = Math.floor(Date.now() / 1000);
+  env3._db.prepare(
+    `INSERT INTO users(id,first_name,last_name,email,password_hash,password_salt,role,status,created_at)
+     VALUES('legacy1','قديم','طالب','legacy@b.com','x','y','student','approved',?)`).run(nowS);
+  r = await worker.fetch(req("/api/health"), env3);
+  assert.equal(r.status, 200);
+  assert.equal(env3._db.prepare(
+    "SELECT COUNT(*) n FROM access_grants WHERE user_id='legacy1'").get().n, 3);
+  // رقم طالب للقديم أيضًا
+  assert.match(env3._db.prepare(
+    "SELECT student_number n FROM users WHERE id='legacy1'").get().n, /^NOR\d{8}$/);
+});
+
+test("student number issued at signup, unique, exposed in me and admin list", async () => {
+  const env = makeEnv();
+  const admin = await makeAdmin(env);
+  const a = await makeStudent(env, "num1@b.com");
+  const b = await makeStudent(env, "num2@b.com");
+  assert.match(a.user.studentNumber, /^NOR\d{8}$/);
+  assert.notEqual(a.user.studentNumber, b.user.studentNumber);
+  let r = await worker.fetch(req("/api/auth/me",
+    { headers: { Authorization: "Bearer " + a.token } }), env);
+  assert.equal((await r.json()).user.studentNumber, a.user.studentNumber);
+  r = await worker.fetch(req("/api/admin/students",
+    { headers: { Authorization: "Bearer " + admin } }), env);
+  const rows = (await r.json()).students;
+  assert.ok(rows.every((u) => /^NOR\d{8}$/.test(u.studentNumber)));
+});
+
+test("signup rate limit per email; invite accept pending until admin approves", async () => {
+  const env = makeEnv();
+  const admin = await makeAdmin(env);
+  for (let i = 0; i < 10; i++) {
+    const r = await worker.fetch(post("/api/auth/signup",
+      { firstName: "طالب", lastName: "نور", email: "spam@b.com", password: "weak",
+        terms: true, trackId: "english" }), env);
+    assert.equal(r.status, 400);
+  }
+  let r = await worker.fetch(post("/api/auth/signup",
+    { firstName: "طالب", lastName: "نور", email: "spam@b.com", password: "NoorLearn9",
+      terms: true, trackId: "english" }), env);
+  assert.equal(r.status, 429);
+  // دعوة: القبول معلّق، الدخول مرفوض، اعتماد المدير يفتحه
+  r = await worker.fetch(post("/api/admin/staff/invite",
+    { role: "teacher", email: "newteach@b.com" }, admin), env);
+  const inv = (await r.json()).token;
+  r = await worker.fetch(post("/api/auth/invite/accept",
+    { token: inv, name: "أستاذ جديد", username: "newteach@b.com", password: "TeachNoor9" }), env);
+  assert.equal(r.status, 201);
+  assert.equal((await r.json()).pendingApproval, true);
+  r = await worker.fetch(post("/api/auth/login", { email: "newteach@b.com", password: "TeachNoor9" }), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(req("/api/admin/staff", { headers: { Authorization: "Bearer " + admin } }), env);
+  const pending = (await r.json()).staff.find((u) => u.email === "newteach@b.com");
+  assert.equal(pending.status, "pending");
+  r = await worker.fetch(post(`/api/admin/staff/${pending.id}/role`, { role: "teacher" }, admin), env);
+  assert.equal(r.status, 200);
+  r = await worker.fetch(post("/api/auth/login", { email: "newteach@b.com", password: "TeachNoor9" }), env);
+  assert.equal(r.status, 200);
+});
+
+test("registrar grants/resets; teacher scoped to assigned tracks, free is admin-only; audit log", async () => {
+  const env = makeEnv();
+  const admin = await makeAdmin(env);
+  const stu = await makeStudent(env, "scoped@b.com");
+  let r = await worker.fetch(post("/api/admin/staff",
+    { firstName: "مسجل", lastName: "نور", email: "reg2@b.com", password: "RegNoor99", role: "registrar" }, admin), env);
+  assert.equal(r.status, 201);
+  r = await worker.fetch(post("/api/admin/staff",
+    { firstName: "أستاذ", lastName: "نور", email: "teach2@b.com", password: "TeachNoor9", role: "teacher" }, admin), env);
+  assert.equal(r.status, 201);
+  const login = async (email, password) =>
+    (await (await worker.fetch(post("/api/auth/login", { email, password }), env)).json()).token;
+  const registrar = await login("reg2@b.com", "RegNoor99");
+  const teacher = await login("teach2@b.com", "TeachNoor9");
+  // المسجل يمنح ويعيد تعيين كلمة المرور (كما التوثيق والواجهة)
+  r = await worker.fetch(post(`/api/admin/students/${stu.user.id}/access`,
+    { trackId: "english", action: "grant" }, registrar), env);
+  assert.equal(r.status, 200);
+  r = await worker.fetch(post(`/api/admin/students/${stu.user.id}/reset-password`,
+    { password: "NewPass99" }, registrar), env);
+  assert.equal(r.status, 200);
+  // الأستاذ بلا مسارات معيّنة: لا دروس ولا رفع
+  r = await worker.fetch(req("/api/admin/videos", { headers: { Authorization: "Bearer " + teacher } }), env);
+  assert.deepEqual((await r.json()).videos, []);
+  r = await worker.fetch(post("/api/admin/videos/youtube",
+    { title: "درس", trackId: "english", youtube: "https://youtu.be/dQw4w9WgXcQ" }, teacher), env);
+  assert.equal(r.status, 403);
+  // تعيين english فقط
+  r = await worker.fetch(req("/api/admin/staff", { headers: { Authorization: "Bearer " + admin } }), env);
+  const tRow = (await r.json()).staff.find((u) => u.email === "teach2@b.com");
+  r = await worker.fetch(post(`/api/admin/staff/${tRow.id}/tracks`, { trackIds: ["english"] }, admin), env);
+  assert.equal(r.status, 200);
+  r = await worker.fetch(post("/api/admin/videos/youtube",
+    { title: "درس إنجليزي", trackId: "english", youtube: "https://youtu.be/dQw4w9WgXcQ" }, teacher), env);
+  assert.equal(r.status, 201);
+  const vid = (await r.json()).videoId;
+  r = await worker.fetch(post("/api/admin/videos/youtube",
+    { title: "درس عربي", trackId: "arabic", youtube: "https://youtu.be/abcdefghijk" }, teacher), env);
+  assert.equal(r.status, 403);
+  // نقل لمسار آخر والمجانية والحذف خارج النطاق ممنوعة؛ حذف داخل النطاق مسموح
+  r = await worker.fetch(req(`/api/admin/videos/${vid}`, { method: "PATCH",
+    headers: { Authorization: "Bearer " + teacher },
+    body: JSON.stringify({ title: "درس", trackId: "arabic" }) }), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(post(`/api/admin/videos/${vid}/free`, { free: true }, teacher), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(req(`/api/admin/videos/${vid}`, { method: "DELETE",
+    headers: { Authorization: "Bearer " + teacher } }), env);
+  assert.equal(r.status, 200);
+  // سجل التدقيق للمدير فقط وفيه الإجراءات الحساسة
+  r = await worker.fetch(req("/api/admin/audit", { headers: { Authorization: "Bearer " + teacher } }), env);
+  assert.equal(r.status, 403);
+  r = await worker.fetch(req("/api/admin/audit", { headers: { Authorization: "Bearer " + admin } }), env);
+  const actions = (await r.json()).audit.map((a) => a.action);
+  for (const a of ["access.grant", "student.password_reset", "staff.create",
+                   "teacher.tracks_set", "video.youtube_add", "video.delete"])
+    assert.ok(actions.includes(a), a);
+});
+
+test("replace video ignores client type/size, rejects HTML, serves canonical type with nosniff", async () => {
+  const env = makeEnv();
+  const admin = await makeAdmin(env);
+  let r = await worker.fetch(post("/api/admin/videos/youtube",
+    { title: "درس", trackId: "english", youtube: "https://youtu.be/dQw4w9WgXcQ", isFree: true }, admin), env);
+  const vid = (await r.json()).videoId;
+  const replace = async (bytes) => {
+    let rr = await worker.fetch(post(`/api/admin/videos/${vid}/replace-init`,
+      { sizeBytes: bytes.length, contentType: "video/mp4" }, admin), env);
+    const init = await rr.json();
+    rr = await worker.fetch(req(
+      `/api/admin/videos/part?key=${encodeURIComponent(init.key)}&uploadId=${init.uploadId}&partNumber=1`,
+      { method: "PUT", body: bytes, headers: { Authorization: "Bearer " + admin } }), env);
+    const part = await rr.json();
+    return worker.fetch(post(`/api/admin/videos/${vid}/replace-complete`,
+      { key: init.key, uploadId: init.uploadId, parts: [part],
+        contentType: "text/html", sizeBytes: 999999 }, admin), env);
+  };
+  r = await replace(Buffer.from("<html><script>alert(1)</script></html>"));
+  assert.equal(r.status, 400);
+  // الدرس بقي يوتيوب كما هو
+  assert.equal(env._db.prepare("SELECT youtube_id y FROM videos WHERE id=?").get(vid).y, "dQw4w9WgXcQ");
+  r = await replace(MP4);
+  assert.equal(r.status, 200);
+  const row = env._db.prepare("SELECT content_type c,size_bytes n FROM videos WHERE id=?").get(vid);
+  assert.equal(row.c, "video/mp4");
+  assert.equal(row.n, MP4.length);
+  r = await worker.fetch(req(`/api/videos/${vid}/free-stream`), env);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("Content-Type"), "video/mp4");
+  assert.equal(r.headers.get("X-Content-Type-Options"), "nosniff");
+  // غلاف متنكر: ترويسة PNG وبصمة JPEG تُحفظ وتُخدم JPEG
+  r = await worker.fetch(req(`/api/admin/videos/${vid}/cover`, { method: "PUT",
+    headers: { Authorization: "Bearer " + admin, "Content-Type": "image/png" },
+    body: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]) }), env);
+  assert.equal(r.status, 200);
+  r = await worker.fetch(req(`/api/videos/${vid}/cover`), env);
+  assert.equal(r.headers.get("Content-Type"), "image/jpeg");
+  assert.equal(r.headers.get("X-Content-Type-Options"), "nosniff");
 });

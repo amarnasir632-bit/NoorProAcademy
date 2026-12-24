@@ -2,7 +2,7 @@
 
 Cloudflare Worker (`noor-api`) + D1 (`noor-db`) + R2 (`noor-videos`،
 خاص). ملف واحد `src/index.js` بلا إطار عمل، ومخطط `schema.sql`.
-آخر مراجعة مقابل الكود: 2026-12-23. نظرة المشروع العامة في
+آخر مراجعة مقابل الكود: 2026-12-24. نظرة المشروع العامة في
 [`../README.md`](../README.md).
 
 ## ما يعمله
@@ -22,13 +22,16 @@ Cloudflare Worker (`noor-api`) + D1 (`noor-db`) + R2 (`noor-videos`،
   نقاط `approve`/`reject` القديمة باقية توافقًا خلفيًا:
   الموافقة = منح الكل، والرفض = سحب الكل + حالة مرفوض.
 - **أدوار بفرض خادمي** (لا واجهة فقط): مدير عام `admin` (كل
-  شيء)، مسجّل `registrar` (الطلاب فقط)، أستاذ `teacher`
-  (الدروس فقط). المدير العام ينشئ حسابات الأدوار يدويًا أو
-  برابط دعوة لمرة واحدة صالح 48 ساعة (`invite.html` في
-  الواجهة) **مربوط ببريد الشخص المدعو** الذي يحدده المدير: لا
-  تُقبل ببريد آخر، وبريد الإدارة لا يُدعى برابط أبدًا، والدعوات
-  القديمة غير المربوطة مرفوضة (يُصدر رابط جديد). ويغيّر أدوارهم
-  (تُلغى جلساتهم عند التغيير).
+  شيء)، مسجّل `registrar` (الطلاب: منح/سحب أهلية، إعادة تعيين
+  كلمة مرور وجلسات)، أستاذ `teacher` (دروس **مساراته المعيّنة**
+  في `teacher_tracks` فقط: رفع/يوتيوب/تعديل/إخفاء/غلاف/
+  استبدال/حذف؛ بلا تعيين لا يرى درسًا، ونقل درس لمسار آخر
+  وتحديد المجاني للمدير العام وحده). المدير العام ينشئ حسابات
+  الأدوار يدويًا أو برابط دعوة لمرة واحدة صالح 48 ساعة
+  **مربوط ببريد المدعو**؛ القبول ينشئ حسابًا **معلّقًا** لا
+  يدخل حتى يعتمده المدير (لا إثبات ملكية بريد بلا خدمة بريد).
+  الإجراءات الحساسة تُسجَّل في `audit_log`
+  (`GET /api/admin/audit` للمدير).
 - **حساب المدير العام الأول فقط**: بريد في `ADMIN_EMAILS` (وبريدا
   المالك `info@`/`admin@alwarithtech.com` مثبّتان في الكود) **+
   رمز الإدارة السري** `ADMIN_SIGNUP_CODE` (سرّ في Cloudflare،
@@ -61,9 +64,10 @@ Cloudflare Worker (`noor-api`) + D1 (`noor-db`) + R2 (`noor-videos`،
 | `POST /api/auth/invite/accept` | حامل الدعوة | قبول دعوة دور |
 | `GET /api/me/dashboard`، `POST /api/enrollments` | طالب | اللوحة والتسجيل في مسار ممنوح |
 | `POST /api/videos/:id/stream-token` (+`/renew`)، `GET /api/videos/:id/stream`، `GET /api/videos/:id/cover` | طالب ممنوح | رابط البث والبث والغلاف |
-| `GET /api/admin/students`، `POST /api/admin/students/:id/access`، `.../reset-password`، `.../approve`، `.../reject` | مدير عام/مسجّل | الطلاب والأهلية وكلمات المرور |
-| `GET/POST /api/admin/staff`، `POST /api/admin/staff/invite`، `POST /api/admin/staff/:id/role` | مدير عام | حسابات الأدوار والدعوات |
-| `GET /api/admin/videos`، `POST /api/admin/videos/youtube`، `.../init`، `PUT .../part`، `.../complete`، `.../abort`، `PATCH/DELETE /api/admin/videos/:id`، `PUT .../cover`، `POST .../visibility`، `POST .../replace-init`/`replace-complete`/`replace-abort` | مدير عام/أستاذ | الدروس رفعًا وتعديلًا وحذفًا |
+| `GET /api/admin/students`، `POST /api/admin/students/:id/access`، `.../reset-password`، `.../reset-sessions`، `.../approve`، `.../reject` | مدير عام/مسجّل | الطلاب والأهلية وكلمات المرور |
+| `GET/POST /api/admin/staff`، `POST /api/admin/staff/invite`، `POST /api/admin/staff/:id/role` (اعتماد/تغيير دور)، `POST /api/admin/staff/:id/tracks`، `GET /api/admin/audit` | مدير عام | حسابات الأدوار والدعوات ومسارات الأستاذ والتدقيق |
+| `GET /api/admin/videos`، `POST /api/admin/videos/youtube`، `.../init`، `PUT .../part`، `.../complete`، `.../abort`، `PATCH/DELETE /api/admin/videos/:id`، `PUT .../cover`، `POST .../visibility`، `POST .../replace-init`/`replace-complete`/`replace-abort` | مدير عام/أستاذ (مساراته) | الدروس رفعًا وتعديلًا وحذفًا |
+| `POST /api/admin/videos/:id/free` | مدير عام | تحديد الدرس المجاني |
 
 ## التشغيل والاختبار محليًا
 
@@ -75,11 +79,9 @@ npm run dev   # wrangler dev
 ```
 
 سرّ الإدارة محليًا في `backend/.dev.vars`
-(`ADMIN_SIGNUP_CODE=...`) ولا يُدفع أبدًا. الاختبارات 15
-(ناجحة 15/15 محليًا بتاريخ 2026-12-23) وتغطي التدفق الكامل
-والأمان وحماية المحتوى والأدوار والدعوة المربوطة بالبريد وحد
-محاولات الدخول وعدم الترقية التلقائية وإلغاء الجلسات عند تغيير
-كلمة المرور؛ لا تغطي بعد رقم الطالب.
+(`ADMIN_SIGNUP_CODE=...`) ولا يُدفع أبدًا. الاختبارات 20
+خادم + 5 واجهة (`tests/frontend.test.js`)، وتشغلها CI عند
+كل دفع/طلب سحب، دون أي نشر.
 
 ## النشر
 
@@ -90,12 +92,10 @@ npm run db:init   # تطبيق schema.sql على D1 البعيدة
 npm run deploy    # wrangler deploy
 ```
 
-- تنبيه صريح (تحقق 2026-12-21): **لا workflow منشور في
-  المستودع لنشر الخادم**؛ دفع تعديل في `backend/` لا ينشر
-  الـWorker وحده. إن أُضيف workflow لاحقًا فأسرار Actions
+- لا workflow نشر في المستودع؛ النشر يدوي كما أعلاه، وCI
+  (`ci.yml`) للاختبارات فقط. إن اعتُمد نشر آلي فأسرار Actions
   بأسمائها فقط: `CLOUDFLARE_ACCOUNT_ID` و
-  `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit وD1 Edit و
-  R2 Edit).
+  `CLOUDFLARE_API_TOKEN`.
 - `wrangler.toml` يحمل ربطي `DB` و`VIDEOS` ومتغيري
   `ADMIN_EMAILS` و`ALLOWED_ORIGINS`. قيمة `database_id`
   الحقيقية في ملف المستودع البعيد؛ لا تنسخها في التوثيق.
@@ -124,3 +124,9 @@ npm run deploy    # wrangler deploy
 - حماية المحتوى خفيفة (رابط قصير مربوط بالجلسة/الجهاز وحد ثلاثة
   أجهزة لحساب الطالب والإدارة)، ليست تشفيرًا كاملًا، ولا تشمل دروس
   يوتيوب.
+- لا تحقق بريد عند التسجيل (لا خدمة بريد): الحساب معلّق بلا
+  دروس حتى منح الإدارة، وحد معدل تسجيل 30/شبكة و10/بريد كل
+  15 دقيقة. نوع/حجم الفيديو والغلاف يُتحقق منهما من R2 وبصمة
+  الملف لا من العميل، والبث `nosniff` بنوع قانوني.
+- منح ما قبل الإسناد مرة واحدة بعلامة `schema_meta`؛ أي منح
+  خاطئ سابق من التكرار القديم يحتاج مراجعة بيانات بقرار إدارة.

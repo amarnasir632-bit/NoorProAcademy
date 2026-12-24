@@ -11,8 +11,10 @@ CREATE TABLE IF NOT EXISTS users (
   status_updated_by TEXT,
   google_sub TEXT,
   chosen_track_id TEXT,
+  student_number TEXT,
   created_at INTEGER NOT NULL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_student_number ON users(student_number) WHERE student_number IS NOT NULL;
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id),
@@ -81,4 +83,20 @@ CREATE TABLE IF NOT EXISTS auth_attempts (
   key_hash TEXT PRIMARY KEY, failures INTEGER NOT NULL,
   window_started_at INTEGER NOT NULL, locked_until INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
+);
+
+-- إضافات الأمان (ensureSchema يضيفها للقواعد القائمة أيضًا)
+-- student_number في جدول users أعلاه (ensureSchema يضيفه للقديمة)
+CREATE TABLE IF NOT EXISTS schema_meta (
+  key TEXT PRIMARY KEY, value TEXT, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id TEXT PRIMARY KEY, actor_id TEXT, action TEXT NOT NULL,
+  target_type TEXT, target_id TEXT, detail TEXT, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at);
+CREATE TABLE IF NOT EXISTS teacher_tracks (
+  user_id TEXT NOT NULL REFERENCES users(id), track_id TEXT NOT NULL,
+  granted_by TEXT, created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, track_id)
 );

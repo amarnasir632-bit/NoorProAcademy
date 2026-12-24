@@ -2,6 +2,8 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://noor-api.amarnasir632.workers.dev; media-src 'self' blob: https://noor-api.amarnasir632.workers.dev; connect-src 'self' https://noor-api.amarnasir632.workers.dev https://www.googleapis.com https://securetoken.google.com https://identitytoolkit.googleapis.com; frame-src https://www.youtube-nocookie.com https://*.firebaseapp.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Cache-Control" content="no-store">
 <title>إدارة الأكاديمية - Noor Pro Academy</title>
@@ -146,6 +148,7 @@
         <h2>الحسابات والأدوار</h2>
         <p class="tab-help">المدير العام: كل شيء. المسجل: الطلاب فقط. الأستاذ: الدروس فقط.</p>
         <div id="staffList"><p class="track-empty">جارٍ تحميل الحسابات...</p></div>
+        <div id="auditLog"></div>
         <form id="staffForm" novalidate>
           <h3>إضافة حساب يدوياً</h3>
           <div class="input-group"><label>الاسم الأول</label><input type="text" id="stFirst" required></div>
@@ -169,7 +172,7 @@
         </form>
         <form id="inviteForm" novalidate>
           <h3>إنشاء رابط دعوة</h3>
-          <p class="tab-help">اكتب بريد الشخص المدعو واختر دوره، ثم أنشئ رابطاً ترسله له. الدعوة مربوطة بهذا البريد وحده ولا تُقبل بغيره، وهو يدخل اسمه وكلمة المرور بنفسه. الرابط صالح 48 ساعة ولمرة واحدة.</p>
+          <p class="tab-help">اكتب بريد الشخص المدعو واختر دوره، ثم أنشئ رابطاً ترسله له. الدعوة مربوطة بهذا البريد وحده ولا تُقبل بغيره، وهو يدخل اسمه وكلمة المرور بنفسه، ثم تعتمد حسابه من قائمة الحسابات قبل أن يقدر على الدخول. الرابط صالح 48 ساعة ولمرة واحدة.</p>
           <div class="input-group"><label>بريد الشخص المدعو</label><input type="email" id="invEmail" placeholder="example@email.com" autocomplete="email" required></div>
           <div class="input-group"><label>الدور</label>
             <input type="hidden" id="invRole" value="teacher">
@@ -208,8 +211,8 @@
   </form>
 </dialog>
 <script defer src="js/theme.js"></script>
-<script defer src="js/config.js"></script>
-<script defer src="js/password-ui.js"></script>
+<script src="js/config.js"></script>
+<script src="js/password-ui.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const API_BASE = (window.NOOR_API_BASE || "").replace(/\/$/, "");
@@ -416,7 +419,7 @@ async function loadLessons() {
         <div class="student-actions">
           <button type="button" class="secondary-btn edit-lesson-btn">تعديل</button>
           <button type="button" class="secondary-btn vis-lesson-btn">${v.hidden ? "إظهار" : "إخفاء"}</button>
-          <button type="button" class="secondary-btn free-lesson-btn" data-free="${v.isFree ? "1" : ""}">${v.isFree ? "إلغاء المجانية" : "اجعله مجانيًا"}</button>
+          ${window.__noorRole === "admin" ? `<button type="button" class="secondary-btn free-lesson-btn" data-free="${v.isFree ? "1" : ""}">${v.isFree ? "إلغاء المجانية" : "اجعله مجانيًا"}</button>` : ""}
           <button type="button" class="secondary-btn delete-lesson-btn">حذف الدرس</button>
         </div>
         <form class="edit-lesson-form" hidden style="width:100%">
@@ -570,6 +573,17 @@ async function loadLessons() {
   }
 }
 const ROLE_AR = { admin: "مدير عام", registrar: "مسجل", teacher: "أستاذ" };
+async function loadAudit() {
+  const box = $("auditLog");
+  if (!box) return;
+  try {
+    const data = await api("/api/admin/audit");
+    box.innerHTML = "<h3>سجل الإجراءات الحساسة</h3>" + (data.audit.length
+      ? data.audit.slice(0, 30).map((a) =>
+          `<p class="tab-help">${esc(new Date(a.createdAt * 1000).toLocaleString("ar"))} · ${esc(a.actorName)} · ${esc(a.action)}${a.detail ? " · " + esc(a.detail) : ""}</p>`).join("")
+      : '<p class="tab-help">لا إجراءات مسجلة بعد.</p>');
+  } catch (e) { box.innerHTML = ""; }
+}
 async function loadStaff() {
   const box = $("staffList");
   try {
@@ -577,13 +591,48 @@ async function loadStaff() {
     box.innerHTML = data.staff.map((u) => `
       <div class="student-row" data-id="${esc(u.id)}">
         <div class="student-info"><strong>${esc(u.name)}</strong>
-          <small>${esc(u.email)} · ${esc(ROLE_AR[u.role] || u.role)}</small></div>
+          <small>${esc(u.email)} · ${esc(ROLE_AR[u.role] || u.role)}${u.status && u.status !== "approved" ? ' · <span class="badge">بانتظار الاعتماد</span>' : ""}</small>
+          ${u.role === "teacher" ? `<small>مسارات الأستاذ: ${(u.teacherTracks || []).length ? esc(u.teacherTracks.join("، ")) : "بلا مسارات — لن يرى أي درس حتى تعيّنها"}</small>` : ""}</div>
+        ${u.status && u.status !== "approved" ? `<button type="button" class="primary-btn approve-staff-btn">اعتماد الحساب</button>` : ""}
+        ${u.role === "teacher" ? `<div class="teacher-tracks" style="width:100%">
+          ${[["english","اللغة الإنجليزية"],["arabic","اللغة العربية"],["computer","الحاسوب"]].map(([tid,tname]) =>
+            `<label class="terms"><input type="checkbox" class="tt-check" value="${tid}" ${(u.teacherTracks || []).includes(tid) ? "checked" : ""}> ${tname}</label>`).join("")}
+          <button type="button" class="secondary-btn tt-save-btn">حفظ مسارات الأستاذ</button></div>` : ""}
         <div class="role-picker staff-role-picker" role="radiogroup" aria-label="تغيير الدور">
           ${["admin","registrar","teacher"].map((r) =>
             `<button type="button" class="staff-role-btn ${u.role===r?"active":""}" data-role="${r}" role="radio" aria-checked="${u.role===r}">${ROLE_AR[r]}</button>`).join("")}
         </div>
       </div>`).join("");
     box.querySelectorAll(".student-row").forEach((row) => {
+      const approveBtn = row.querySelector(".approve-staff-btn");
+      if (approveBtn) approveBtn.addEventListener("click", async () => {
+        const u = data.staff.find((x) => x.id === row.dataset.id);
+        if (!confirm("اعتماد حساب " + (u ? u.email : "") + "؟")) return;
+        try {
+          const res = await api(`/api/admin/staff/${row.dataset.id}/role`, { method: "POST",
+            body: JSON.stringify({ role: u.role }) });
+          $("staffStatus").className = "form-status show success";
+          $("staffStatus").textContent = res.message || "اعتُمد الحساب.";
+          await loadStaff();
+        } catch (err) {
+          $("staffStatus").className = "form-status show error";
+          $("staffStatus").textContent = err.message || "تعذر الاعتماد.";
+        }
+      });
+      const ttSave = row.querySelector(".tt-save-btn");
+      if (ttSave) ttSave.addEventListener("click", async () => {
+        const trackIds = [...row.querySelectorAll(".tt-check:checked")].map((c) => c.value);
+        try {
+          const res = await api(`/api/admin/staff/${row.dataset.id}/tracks`, { method: "POST",
+            body: JSON.stringify({ trackIds }) });
+          $("staffStatus").className = "form-status show success";
+          $("staffStatus").textContent = res.message || "حُفظت المسارات.";
+          await loadStaff();
+        } catch (err) {
+          $("staffStatus").className = "form-status show error";
+          $("staffStatus").textContent = err.message || "تعذر حفظ المسارات.";
+        }
+      });
       row.querySelectorAll(".staff-role-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         if (btn.classList.contains("active")) return;
@@ -663,6 +712,12 @@ $("inviteForm").addEventListener("submit", async (e) => {
   try {
     const me = await api("/api/auth/me");
     const role = me.user && me.user.role;
+    window.__noorRole = role;
+    if (role === "teacher") {
+      ["uploadFree", "ytFree"].forEach((id) => {
+        const el = $(id); if (el && el.closest("label")) el.closest("label").hidden = true;
+      });
+    }
     if (["admin", "registrar", "teacher"].includes(role)) {
       $("adminOnly").hidden = false;
       const tabs = role === "admin" ? ["overview","students","lessons","add","staff"]
@@ -672,7 +727,7 @@ $("inviteForm").addEventListener("submit", async (e) => {
       });
       if (role !== "teacher") loadPendingStudents();
       if (role !== "registrar") { $("uploadBtn").disabled = false; loadLessons(); }
-      if (role === "admin") loadStaff();
+      if (role === "admin") { loadStaff(); loadAudit(); }
       return;
     }
     if (me.user && me.user.email)

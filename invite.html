@@ -2,6 +2,8 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://noor-api.amarnasir632.workers.dev; media-src 'self' blob: https://noor-api.amarnasir632.workers.dev; connect-src 'self' https://noor-api.amarnasir632.workers.dev https://www.googleapis.com https://securetoken.google.com https://identitytoolkit.googleapis.com; frame-src https://www.youtube-nocookie.com https://*.firebaseapp.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>دعوة انضمام - Noor Pro Academy</title>
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -16,7 +18,7 @@
     <div class="form-container">
       <a class="logo" href="index.html"><img class="logo-icon" src="assets/logo-icon.svg" alt="" width="44" height="44"><span class="logo-text">Noor Pro Academy</span></a>
       <h1>أهلاً بك في فريق الأكاديمية</h1>
-      <p class="subtitle">أدخل اسمك والبريد نفسه الذي دعتك به الإدارة وكلمة المرور لإنشاء حسابك. الدعوة مربوطة بذلك البريد وحده، والرابط صالح لمرة واحدة.</p>
+      <p class="subtitle">أدخل اسمك والبريد نفسه الذي دعتك به الإدارة وكلمة المرور لإنشاء حسابك. الدعوة مربوطة بذلك البريد وحده، والرابط صالح لمرة واحدة، والحساب ينتظر اعتماد المدير العام قبل الدخول.</p>
       <form id="inviteAcceptForm" novalidate>
         <div class="input-group"><label for="name">الاسم</label>
           <input type="text" id="name" autocomplete="name" required></div>
@@ -36,11 +38,13 @@
   </main>
 </div>
 <script defer src="js/theme.js"></script>
-<script defer src="js/config.js"></script>
-<script defer src="js/password-ui.js"></script>
+<script src="js/config.js"></script>
+<script src="js/password-ui.js"></script>
 <script>
 const API_BASE = (window.NOOR_API_BASE || "").replace(/\/$/, "");
 const token = new URLSearchParams(location.search).get("token") || "";
+// إخفاء الرمز من شريط العنوان والسجل بعد قراءته
+try { history.replaceState(null, "", location.pathname); } catch (e) {}
 document.getElementById("inviteAcceptForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const box = document.getElementById("formStatus");
